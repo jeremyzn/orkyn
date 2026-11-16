@@ -21,6 +21,29 @@ else
 fi
 [ -n "$cmd" ] || exit 0
 
+# Texte cité qui n'est jamais exécuté, retiré pour éviter les faux positifs :
+#  - message de commit (-m '…', ou -m "…" sans $ ni backtick, que le shell exécuterait) ;
+#  - corps de heredoc lu par une commande autre qu'un shell ou un interpréteur, sans redirection vers un
+#    fichier (qui pourrait être exécuté ensuite), et sans substitution si le délimiteur n'est pas quoté.
+cmd=$(printf '%s\n' "$cmd" | sed -E "s/(^|[[:space:]])(-m|--message)([[:space:]]+|=)\"[^\"\$\`]*\"/\1\2 MSG/g; s/(^|[[:space:]])(-m|--message)([[:space:]]+|=)'[^']*'/\1\2 MSG/g" \
+  | awk '
+    function flush() { printf "%s", buf; buf = "" }
+    skip {
+      if ($0 ~ ("^[[:space:]]*" tag "[[:space:]]*$")) {
+        if (!quoted && buf ~ /\$\(|`|\$\{/) flush(); else buf = ""
+        skip = 0; print; next
+      }
+      buf = buf $0 "\n"; next
+    }
+    {
+      print
+      if (match($0, /<<-?[[:space:]]*["'"'"']?[A-Za-z_][A-Za-z0-9_]*/)) {
+        t = substr($0, RSTART, RLENGTH); quoted = (t ~ /["'"'"']/); sub(/^<<-?[[:space:]]*["'"'"']?/, "", t)
+        if ($0 !~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k)?sh|eval|python[0-9.]*|node|bun|deno|ruby|perl|php|xargs|source)([[:space:]]|$)/ && $0 !~ /[^0-9&]>/) { tag = t; skip = 1; buf = "" }
+      }
+    }
+    END { if (skip) flush() }')
+
 deny() {
   echo "ORKYN : commande bloquée ($1). Action réservée au coordinateur après accord explicite de l'utilisateur." >&2
   exit 2
@@ -32,20 +55,45 @@ if [[ "$cmd" =~ (curl|wget)[^|]*\|[[:space:]]*(sudo[[:space:]]+)?(ba|z|da)?sh([[
   deny "curl/wget exécuté dans un shell"
 fi
 
-# Séparateurs remplacés par des espaces, bornes espace pour les motifs
-n=" $(printf '%s' "$cmd" | tr '\n;&|()`' '       ') "
+# Tout contenu envoyé à un shell (script distant, base64 décodé, texte calculé)
+if [[ "$cmd" =~ \|[[:space:]]*(sudo[[:space:]]+)?(env[[:space:]]+)?([^[:space:]|]*/)?(ba|z|da|k)?sh([[:space:]]|$) ]]; then
+  deny "contenu envoyé à un shell"
+fi
+# Commande obscurcie : eval ou sh -c sur un texte calculé ou décodé
+if [[ "$cmd" =~ (^|[^a-zA-Z0-9_-])(eval|(ba|z|da|k)?sh[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*-[a-zA-Z]*c)([[:space:]]|$) ]] \
+   && [[ "$cmd" =~ (\$\(|\`|base64|xxd|openssl[[:space:]]+(enc|base64)|\\x[0-9a-fA-F]|\$\{?[A-Za-z_]) ]]; then
+  deny "eval ou sh -c sur une commande calculée"
+fi
+
+# Séparateurs remplacés par des espaces, guillemets et antislashs retirés (git "push", git pu\sh),
+# chemins des binaires réduits à leur nom (/usr/bin/git → git), bornes espace pour les motifs
+n=" $(printf '%s' "$cmd" | sed -E "s/(git[[:space:]]+(-[^[:space:]]+[[:space:]]+)*)(-C|-c|--git-dir|--work-tree|--namespace)([[:space:]]+|=)\"[^\"]*\"/\1\3 X/g; s/(git[[:space:]]+(-[^[:space:]]+[[:space:]]+)*)(-C|-c|--git-dir|--work-tree|--namespace)([[:space:]]+|=)'[^']*'/\1\3 X/g" | tr '\n;&|()`' '       ' | tr -d "\"'\\\\") "
+n=$(printf '%s' "$n" | sed -E 's#([[:space:]])[^[:space:]]*/([A-Za-z0-9._+-]+)#\1\2#g')
 S='[[:space:]]'
 G="${S}git${S}+(-[^[:space:]]+${S}+([^-[:space:]][^[:space:]]*${S}+)?)*"
 
 has() { [[ "$n" =~ $1 ]]; }
 
+has "${G}\\\$" && deny "sous-commande git calculée par une variable"
+re_xargs='xargs([[:space:]][^|;&]*)?[[:space:]/]git([[:space:]]+-[^[:space:]]+)*[[:space:]]*($|[|;&)])'
+[[ "$cmd" =~ $re_xargs ]] && deny "sous-commande git fournie par xargs"
 has "${G}push${S}" && deny "git push"
 has "${G}reset${S}+(.*${S})?--hard${S}" && deny "git reset --hard"
 has "${G}clean${S}+(.*${S})?(-[a-zA-Z]*f[a-zA-Z]*|--force)${S}" && deny "git clean -f"
-has "${G}checkout${S}+(.*${S})?(--${S}+)?\\.${S}" && deny "git checkout . (perte de travail)"
-has "${G}restore${S}+(-[^[:space:]]+${S}+)*\\.${S}" && deny "git restore . (perte de travail)"
+has "${G}checkout${S}+(.*${S})?(-f|--force|--${S}+[^[:space:]]+|\\.)${S}" && deny "git checkout forcé ou sur des fichiers (perte de travail)"
+if has "${G}restore${S}" && ! { has "${G}restore${S}+(.*${S})?(--staged|-S)${S}" && ! has "${G}restore${S}+(.*${S})?(--worktree|-[a-zA-Z]*W[a-zA-Z]*)${S}"; }; then
+  deny "git restore de l'arbre de travail (perte de travail)"
+fi
+has "${G}branch${S}+(.*${S})?(-[a-zA-Z]*D[a-zA-Z]*|--delete${S}+(.*${S})?(-f|--force)|(-f|--force)${S}+(.*${S})?(-d|--delete))${S}" && deny "git branch -D (perte de commits)"
+has "${G}stash${S}+(drop|clear)${S}" && deny "git stash drop/clear (perte de travail)"
 if [ "$mode" = "readonly" ] && has "${G}stash(${S}|\$)" && ! has "${G}stash${S}+(list|show)${S}"; then
   deny "git stash en lecture seule"
+fi
+# Interpréteur qui lance une commande système interdite (python -c, node -e...)
+if has "${S}(python[0-9.]*|node|bun|deno|ruby|perl|php)${S}+(.*${S})?(-c|-e|-E|--eval|-p|-r)${S}" \
+   && has "(subprocess|child_process|os\\.system|popen|spawn|exec|system${S}*\\(|%x|\\\`)" \
+   && [[ "$n" =~ (git[^a-z]+push|publish|deploy|rm[^a-z]+-[a-z]*r|reset[^a-z]+--hard|--prod) ]]; then
+  deny "commande interdite lancée depuis un interpréteur"
 fi
 has "${S}gh${S}+pr${S}+(create|merge)${S}" && deny "gh pr create/merge"
 has "${S}gh${S}+release${S}" && deny "gh release"
@@ -53,6 +101,28 @@ has "${S}gh${S}+repo${S}+(create|delete)${S}" && deny "gh repo create/delete"
 has "${S}(npm|pnpm|yarn|bun)${S}+([^[:space:]]+${S}+)*publish${S}" && deny "publication de package"
 has "${S}vercel${S}+(.*${S})?(deploy|--prod)${S}" && deny "déploiement vercel"
 has "${S}vercel${S}+\$" && deny "déploiement vercel"
+# vercel sans sous-commande de lecture déploie (vercel --prebuilt, vercel ./app)
+while IFS= read -r seg; do
+  set -f; set -- $seg; set +f
+  case "${1:-}" in npx|bunx) shift ;; pnpm|yarn) [ "${2:-}" = dlx ] && shift 2 ;; esac
+  [ "${1##*/}" = vercel ] || continue
+  shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --token|--scope|-S|--cwd|--team|-T|--local-config|-A|--global-config|-Q) shift 2 ;;
+      -*) shift ;;
+      *) break ;;
+    esac
+  done
+  case "${1:-}" in
+    ls|list|logs|inspect|whoami|dev|build|pull|help|login|logout|link|switch|env|project|projects|domains|dns|certs|teams|alias|git|integration|telemetry|curl|httpstat|metrics|flags|blob|cache|mcp|open|redeploy|rollback|promote|remove|rm|deploy) ;;
+    *) case " $seg " in *" --version "*|*" -v "*|*" --help "*|*" -h "*) ;; *) deny "déploiement vercel" ;; esac ;;
+  esac
+  case "${1:-}" in redeploy|rollback|promote|remove|rm) deny "vercel, effet sur la production" ;; esac
+  case "${1:-}" in env|project|projects|domains|dns|certs|alias|blob|flags|integration|teams|git)
+    case "${2:-}" in ""|ls|list|pull|inspect|get|help) ;; *) deny "vercel $1 ${2:-}, effet distant" ;; esac ;;
+  esac
+done < <(printf '%s\n' "$cmd" | tr ';&|\n()`' '\n\n\n\n\n\n\n')
 has "${S}sudo${S}" && deny "sudo"
 
 # GitHub : tout ce qui est public ou agit sur le dépôt distant
@@ -117,13 +187,42 @@ has "${S}(sdkmanager|xcodes${S}+install|rustup${S}+(update|toolchain${S}+install
 # Secrets : un agent ne lit jamais la valeur d'un secret
 has "${S}printenv(${S}+)\$" && deny "affichage de toutes les variables d'environnement"
 has "${S}env${S}+\$" && deny "affichage de toutes les variables d'environnement"
+has "${S}(export|set|declare${S}+-[a-zA-Z]*p[a-zA-Z]*|typeset${S}+-[a-zA-Z]*p[a-zA-Z]*)${S}+\$" && deny "affichage de toutes les variables d'environnement"
+has "ORKYN_MAIL_|CLAUDE_PLUGIN_OPTION_MAIL" && deny "lecture de la configuration mail"
+has "/proc/[^[:space:]]*/environ|${S}environ${S}" && deny "lecture de l'environnement d'un processus"
+has "${S}ps${S}+[a-zA-Z]*e[a-zA-Z]*${S}|${S}ps${S}+(.*${S})?-[a-zA-Z]*E" && deny "affichage de l'environnement des processus"
 has "${S}security${S}+find-(generic|internet)-password" && deny "lecture du trousseau"
+cwd=""; [ -n "${input:-}" ] && cwd=$(json_str "$input" cwd 2>/dev/null)
+# secret_token <mot> : le mot, ou ce qu'il désigne (préfixe @ de curl, option=valeur, hôte:chemin, glob, lien), est-il un secret ?
+secret_token() {
+  local t="$1" c g
+  for c in "$t" "${t##*:}" "${t##*@}" "${t#*=}"; do
+    [ -n "$c" ] || continue
+    is_secret_path "$c" && return 0
+    case "$c" in
+      *[*?[]*)
+        case "$c" in /*) g="$c" ;; *) [ -n "$cwd" ] || continue; g="$cwd/$c" ;; esac
+        while IFS= read -r m; do [ -n "$m" ] && is_secret_path "$m" && return 0; done < <(compgen -G "$g" 2>/dev/null | head -n 200) ;;
+    esac
+    case "$c" in /*) g="$c" ;; *) g="${cwd:-.}/$c" ;; esac
+    [ -L "$g" ] && is_secret_path "$(readlink "$g")" && return 0
+  done
+  return 1
+}
+# Redirection d'entrée (< .env)
+rest="$cmd"
+while [[ "$rest" =~ (^|[^<])\<[[:space:]]*([^[:space:]\;\|\&\(\)\<\>]+) ]]; do
+  tgt="${BASH_REMATCH[2]//[\"\']/}"
+  secret_token "$tgt" && deny "lecture du fichier de secrets $tgt"
+  rest="${rest#*"${BASH_REMATCH[0]}"}"
+done
 while IFS= read -r seg; do
   set -f; set -- $seg; set +f
   [ $# -gt 0 ] || continue
   first="${1##*/}"; first=$(printf '%s' "$first" | tr '[:upper:]' '[:lower:]')
   case "$first" in
     cat|head|tail|less|more|bat|nl|strings|xxd|od|hexdump|base64|cp|mv|scp|rsync|source|.|grep|egrep|fgrep|rg|ag|awk|gawk|sed|cut|sort|uniq|tac|openssl|gpg|get-content|gc|type|select-string|jq|yq|git|dotenv|vim|vi|nano|code|open) ;;
+    diff|cmp|comm|paste|join|fold|tr|iconv|tar|zip|7z|gzip|zcat|bzip2|xz|curl|wget|nc|http|python|python3|node|bun|deno|ruby|perl|php|ln|install|dd) ;;
     *) continue ;;
   esac
   if [ "$first" = git ]; then case " $* " in *" show "*|*" cat-file "*|*" log "*|*" diff "*) ;; *) continue ;; esac; fi
@@ -132,12 +231,49 @@ while IFS= read -r seg; do
   case "$first" in cp|mv) [ $# -gt 1 ] && set -- "${@:1:$(($# - 1))}" ;; esac
   for t in "$@"; do
     t="${t//[\"\']/}"
-    case "$t" in -*|"") continue ;; esac
-    if is_secret_path "$t" || { case "$t" in *:*) is_secret_path "${t##*:}" ;; *) false ;; esac; }; then
-      deny "lecture du fichier de secrets $t"
-    fi
+    case "$t" in -*=*) t="${t#*=}" ;; -*|"") continue ;; esac
+    secret_token "$t" && deny "lecture du fichier de secrets $t"
   done
-done < <(printf '%s\n' "$cmd" | tr ';&|\n' '\n\n\n\n')
+  # Code en ligne d'un interpréteur qui ouvre un fichier .env ou une clé
+  case "$first" in
+    python|python3|node|bun|deno|ruby|perl|php)
+      [[ " $cmd " =~ (^|[^a-zA-Z0-9_.-])(\.env(\.[a-z]+)?|\.npmrc|\.netrc|id_rsa|id_ed25519|[a-zA-Z0-9_-]+\.(pem|p12|pfx|jks|keystore))([^a-zA-Z0-9_.-]|$) ]] \
+        && ! [[ "${BASH_REMATCH[2]}" =~ \.(example|sample|template|dist)$ ]] \
+        && deny "lecture du fichier de secrets ${BASH_REMATCH[2]} par un interpréteur" ;;
+  esac
+done < <(printf '%s\n' "$cmd" | tr ';&|\n()`' '\n\n\n\n\n\n\n')
+
+# Agents en lecture seule : aucune écriture de fichier par Bash, hors dossiers temporaires
+if [ "$mode" = readonly ]; then
+  scratch() {
+    case "$1" in
+      /dev/null|/dev/stdout|/dev/stderr|/dev/fd/*|/dev/tty|/tmp/*|/private/tmp/*|/var/tmp/*|/var/folders/*|/private/var/folders/*|\$*) return 0 ;;
+    esac
+    [ -n "${TMPDIR:-}" ] && [ "${TMPDIR%/}" != "$HOME" ] && case "$1" in "${TMPDIR%/}"/*) return 0 ;; esac
+    return 1
+  }
+  rest="$cmd"
+  while [[ "$rest" =~ (^|[^=\<\>-])\>\>?\|?[[:space:]]*([^[:space:]\;\|\&\(\)\<\>]+) ]]; do
+    tgt="${BASH_REMATCH[2]//[\"\']/}"
+    scratch "$tgt" || deny "écriture du fichier $tgt par un agent en lecture seule"
+    rest="${rest#*"${BASH_REMATCH[0]}"}"
+  done
+  has "${G}(add|commit|apply|am|merge|rebase|cherry-pick|revert|switch|checkout|restore|rm|mv|tag|pull|init|worktree${S}+(add|remove))${S}" && deny "git en écriture par un agent en lecture seule"
+  while IFS= read -r seg; do
+    set -f; set -- $seg; set +f
+    [ $# -gt 0 ] || continue
+    first="${1##*/}"; shift
+    case "$first" in
+      sed|perl|gsed) case " $* " in *" -i"*|*" --in-place"*) deny "modification en place par un agent en lecture seule" ;; esac ;;
+      tee|touch|truncate|mkdir|rm|rmdir|unlink|chmod|chown|ln|patch|cp|mv|install|rsync|dd)
+        targets=()
+        for t in "$@"; do t="${t//[\"\']/}"; case "$t" in of=*) targets+=("${t#of=}") ;; -*|"") ;; *) targets+=("$t") ;; esac; done
+        case "$first" in cp|mv|install|rsync|ln) [ ${#targets[@]} -gt 0 ] && targets=("${targets[${#targets[@]}-1]}") ;; chmod|chown) targets=("${targets[@]:1}") ;; dd) targets=() ; for t in "$@"; do case "$t" in of=*) targets+=("${t#of=}") ;; esac; done ;; esac
+        [ "$first" = patch ] && [ ${#targets[@]} -eq 0 ] && deny "patch par un agent en lecture seule"
+        for t in ${targets[@]+"${targets[@]}"}; do scratch "$(to_unix_path "$t")" || deny "$first sur $t par un agent en lecture seule"; done ;;
+    esac
+  done < <(printf '%s\n' "$cmd" | tr ';&|\n()`' '\n\n\n\n\n\n\n')
+fi
 
 # rm récursif + forcé : seules les cibles sous /tmp ou /private/tmp sont admises
 while IFS= read -r seg; do
@@ -152,11 +288,21 @@ while IFS= read -r seg; do
       --*) ;;
       -*) case "$t" in *[rR]*) rec=1;; esac; case "$t" in *f*) frc=1;; esac ;;
       *) t=$(to_unix_path "$t")
-         case "$t" in *..*) unsafe=1;; /tmp/*|/var/tmp/*|/private/tmp/*) ;; "${TMPDIR%/}"/*) [ -n "${TMPDIR:-}" ] && [ "${TMPDIR%/}" != "$HOME" ] || unsafe=1 ;; *) unsafe=1;; esac ;;
+         case "$t" in
+           *..*|*[*?[]*|\$*) unsafe=1 ;;
+           /tmp/*|/var/tmp/*|/private/tmp/*|/private/var/tmp/*) ;;
+           "${TMPDIR%/}"/*) [ -n "${TMPDIR:-}" ] && [ "${TMPDIR%/}" != "$HOME" ] || unsafe=1 ;;
+           /*|~*) unsafe=1 ;;
+           *) # dossiers de build et caches régénérables, relatifs au projet
+              case "${t##*/}" in
+                dist|build|out|.next|.nuxt|.svelte-kit|.output|node_modules|coverage|target|.turbo|.cache|.parcel-cache|__pycache__|.pytest_cache|.mypy_cache|.ruff_cache|DerivedData|.gradle|.dart_tool|.expo|.vite|tmp|.tmp) ;;
+                *) unsafe=1 ;;
+              esac ;;
+         esac ;;
     esac
   done
   [ "$rec" = 1 ] && [ "$frc" = 1 ] && [ "$unsafe" = 1 ] && deny "rm -rf hors /tmp"
-done < <(printf '%s\n' "$cmd" | tr ';&|\n' '\n\n\n\n')
+done < <(printf '%s\n' "$cmd" | tr ';&|\n()`' '\n\n\n\n\n\n\n')
 
 # PowerShell (Windows) : Remove-Item récursif et forcé, hors dossier temporaire
 lc=$(printf '%s' "$cmd" | tr '[:upper:]' '[:lower:]')

@@ -29,7 +29,7 @@ Modèle, mémoire et outils : source de vérité = frontmatter de `agents/orkyn-
 | Nouvelle fonctionnalité | toi seul, ou developer si volumineux | developer (architect seulement s'il faut concevoir) → qa si risque | architect (+ researcher) → developer → qa + reviewer |
 | Refonte complexe | architect → developer | architect → developer → reviewer | architect + researcher → developer(s) sur fichiers disjoints → qa + reviewer |
 | Revue de code ou de PR | toi seul | reviewer *ou* qa selon la question | qa + reviewer en parallèle |
-| Audit de sécurité, recherche de failles | security | security → developer ou mobile → security | security → développeur(s) de la stack → security + qa ([security.md](security.md)) |
+| Audit de sécurité demandé, recherche de failles | approfondi d'office ([security.md](security.md)) | approfondi d'office | security → développeur(s) de la stack → security + qa |
 | Passe de sécurité en fin de mission | toi (passe minimale) | security sur le diff | security sur le diff |
 | Application mobile (fonctionnalité, bug) | mobile | mobile (+ architect si plusieurs écrans ou modules) | architect → mobile → qa + security |
 | Application mobile + API ou site | mobile, puis developer | mobile et developer sur fichiers disjoints, contrat d'API fixé d'abord | architect → mobile et developer sur fichiers disjoints → qa + security |
@@ -49,7 +49,7 @@ Modèle, mémoire et outils : source de vérité = frontmatter de `agents/orkyn-
 
 ## Ajouter un spécialiste
 
-1. Crée dans le dépôt ORKYN `agents/orkyn-<nom>.md` en suivant le modèle des agents existants : frontmatter `name`, `description`, `tools`, `model`, `memory`, `skills` avec au minimum `orkyn-protocol`. Ajoute le rôle dans `scripts/guard.sh` (liste des rôles lecture seule ou écriture) : sans cela, l'agent n'a aucun garde-fou.
+1. Crée dans le dépôt ORKYN `agents/orkyn-<nom>.md` en suivant le modèle des agents existants : frontmatter `name`, `description`, `tools`, `model`, `effort` (facultatif), `maxTurns`, `memory`, `skills` avec au minimum `orkyn-protocol`. Ajoute le rôle dans `scripts/guard.sh` (rôles lecture seule `ro`, écriture `rw` ou `inbox`) et un cas dans `tests/guards.sh` : sans cela, l'agent n'a aucun garde-fou.
 2. Mets à jour le plugin (`/plugin`, puis orkyn) ou relance Claude Code avec `--plugin-dir` pour le tester.
 3. Ajoute une ligne dans le tableau de l'équipe et dans la matrice si besoin.
 4. Vérifie avec `/orkyn agents`.

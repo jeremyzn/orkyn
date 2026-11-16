@@ -43,11 +43,20 @@ const customBudget = atom(
   null as number | null,
 )
 
-export const isOrkynPrompt = (text: string): boolean =>
-  /^\s*\/orkyn(:orkyn)?(\s|$)/.test(text)
+// /orkyn, /orkyn:orkyn, et les workflows à fond /orkyn:audit et /orkyn:revue
+const ORKYN_PROMPT = /^\s*\/orkyn(?::(orkyn|audit|revue))?(?=\s|$)/
 
+export const isOrkynPrompt = (text: string): boolean => ORKYN_PROMPT.test(text)
+
+// Workflow à fond : niveau approfondi d'office, sans attendre l'annonce du coordinateur
+export const isDeepWorkflow = (text: string): boolean => {
+  const m = ORKYN_PROMPT.exec(text)
+  return !!m && (m[1] === 'audit' || m[1] === 'revue')
+}
+
+// « Niveau : approfondi », « niveau **standard** », « (niveau léger) »
 export const detectLevel = (text: string): Niveau | null => {
-  const m = /niveau\s+\**\s*(léger|standard|approfondi)/i.exec(text)
+  const m = /niveau[\s:*_]*(léger|standard|approfondi)/i.exec(text)
   return m && m[1] ? (m[1].toLowerCase() as Niveau) : null
 }
 
@@ -110,13 +119,15 @@ export const register: Register = on => {
     if (isOrkynPrompt(e.text)) {
       const custom = await read($, customBudget)
       const startedAt = await $.clock.now()
+      const deep = isDeepWorkflow(e.text)
       await update($, mission, () => ({
         ...IDLE,
         isActive: true,
         isRunning: true,
-        prompt: e.text.replace(/^\s*\/orkyn(:orkyn)?\s*/, '').slice(0, 80),
+        prompt: e.text.replace(ORKYN_PROMPT, '').trim().slice(0, 80) || e.text.trim().slice(0, 80),
         startedAt,
-        budget: custom ?? DEFAULT_BUDGET,
+        level: deep ? 'approfondi' : null,
+        budget: custom ?? (deep ? BUDGETS.approfondi : DEFAULT_BUDGET),
       }))
       await update($, usage, () => EMPTY)
       await update($, pending, () => [])

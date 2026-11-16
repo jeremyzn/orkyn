@@ -11,14 +11,15 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 manifests="package.json pnpm-lock.yaml yarn.lock bun.lock bun.lockb package-lock.json Makefile justfile pyproject.toml \
 setup.cfg tox.ini requirements.txt Cargo.toml go.mod pubspec.yaml build.gradle build.gradle.kts settings.gradle.kts \
-Package.swift deno.json composer.json Gemfile .golangci.yml .golangci.yaml"
+Package.swift deno.json composer.json Gemfile .golangci.yml .golangci.yaml .claude-plugin/plugin.json"
 
 signature() {
-  local m out=""
+  # La version de ce script fait partie de la signature : une mise à jour d'ORKYN recalcule les cartes.
+  local m out="v:$(cksum < "$here/project-map.sh" | cut -d' ' -f1) tests:$(ls -1 "$proj/tests" 2>/dev/null | cksum | cut -d' ' -f1)"
   for m in $manifests; do
     [ -f "$proj/$m" ] && out="$out $m:$(wc -c < "$proj/$m" | tr -d ' '):$(cksum < "$proj/$m" | cut -d' ' -f1)"
   done
-  ls -1 "$proj" 2>/dev/null | tr '\n' ' ' | cksum | cut -d' ' -f1 | sed "s/^/$out dirs:/"
+  printf '%s dirs:%s\n' "$out" "$(ls -1 "$proj" 2>/dev/null | tr '\n' ' ' | cksum | cut -d' ' -f1)"
 }
 
 compute() {
@@ -65,7 +66,12 @@ compute() {
   [ -f "$proj/deno.json" ] && { add test "deno test"; add lint "deno lint"; }
   [ -f "$proj/composer.json" ] && grep -q phpunit "$proj/composer.json" 2>/dev/null && add test "vendor/bin/phpunit"
   [ -f "$proj/Gemfile" ] && grep -q rspec "$proj/Gemfile" 2>/dev/null && add test "bundle exec rspec"
-  [ -f "$proj/tests/guards.sh" ] && add test "bash tests/guards.sh"
+  # Suites shell (tests/*.sh) et plugin Claude Code (manifeste, mod et ses tests)
+  for s in "$proj"/tests/*.sh; do [ -f "$s" ] && add test "bash tests/${s##*/}"; done
+  if [ -f "$proj/.claude-plugin/plugin.json" ]; then
+    add lint "claude plugin validate ."
+    ls "$proj"/tests/*.test.ts* >/dev/null 2>&1 && add test "claude plugin test ."
+  fi
   if [ -n "$cmds" ]; then echo "- Commandes du projet : $cmds"; else echo "- Commandes du projet : aucune détectée, cherche dans le README"; fi
 
   local dirs="" d n=0

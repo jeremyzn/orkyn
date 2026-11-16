@@ -8,7 +8,8 @@
 #  - tout agent ORKYN, sur Read et Grep : secret-guard.sh (aucun fichier de secrets lu).
 #  - inbox : refuse Write, Edit et Bash. Seuls ses outils mail de lecture passent.
 #  - mcp__plugin_orkyn_mail__* : refusé hors agent inbox, liste blanche list_mailboxes, list_messages, get_message.
-#  - tout autre outil mcp__plugin_orkyn_* : refusé.
+#  - tout autre outil mcp__plugin_orkyn_* : refusé. Ressources MCP d'un serveur ORKYN (ReadMcpResourceTool,
+#    ListMcpResourcesTool) : refusées à tous, les mails ne se lisent que par les outils de l'agent inbox.
 #  - toute autre session ou agent, sur Write, Edit et Bash : exit 0 (usage normal de Claude Code inchangé).
 #  - entrée illisible (aucun lecteur JSON, voir lib.sh) : refus (exit 2) pour mcp et les agents ORKYN
 #    lecture seule. Pour developer et mobile, contrôle grossier du texte brut (bash-guard.sh raw, écriture :
@@ -68,6 +69,10 @@ case "$type" in
   mcp)
     [ -n "$tool" ] || deny "outil refusé (nom d'outil absent)."
     case "$tool" in
+      ReadMcpResourceTool|ListMcpResourcesTool)
+        server=$(json_str "$input" tool_input server 2>/dev/null)
+        case "$server" in *orkyn*) deny "ressources du serveur mail ORKYN refusées (lecture des mails réservée aux outils de l'agent orkyn-inbox)." ;; esac
+        exit 0 ;;
       mcp__plugin_orkyn_mail__*)
         [ "$name" = orkyn-inbox ] || deny "outil mail refusé : réservé à l'agent orkyn-inbox (appelant : ${agent:-session principale})."
         case "${tool##*__}" in

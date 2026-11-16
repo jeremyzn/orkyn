@@ -48,14 +48,14 @@ L'utilisateur écrit avec ses mots, en français ou en anglais : comprends l'**i
 | Mails | « inbox », « lis mes mails » | [references/inbox.md](references/inbox.md) : `orkyn:orkyn-inbox` sans `name`. Jamais d'autre agent. |
 | Sécurité | « audit », « failles », « sécurise », « secrets » | Mission de sécurité : [references/security.md](references/security.md). |
 | Veille | « veille », « quoi de neuf », « mises à jour », « chaque semaine » | [references/veille.md](references/veille.md). |
-| À fond | « audit complet », « revue à fond », ou `/orkyn:audit`, `/orkyn:revue` tapés | Workflow du plugin (outil Workflow, nom `orkyn:audit` ou `orkyn:revue`, `args` = périmètre). Seulement sur demande explicite : plusieurs agents, coûteux. Ensuite corrections P0 à P2 comme une mission de sécurité. |
+| À fond | « audit complet », « revue à fond », ou `/orkyn:audit`, `/orkyn:revue` tapés | Workflow du plugin (outil Workflow, nom `orkyn:audit` ou `orkyn:revue`, `args` = périmètre). Seulement sur demande explicite : plusieurs agents, coûteux. Ensuite corrections comme une mission de sécurité : failles P0 à P2 pour l'audit, problèmes bloquants et importants pour la revue. |
 | Tout le reste | code, bug, application mobile, site, question, recherche | Mission : section 2. Le spécialiste se déduit de la demande **et** du projet détecté : un projet Flutter va à `orkyn-mobile` même sans le mot « mobile ». |
 
 Une demande qui mélange plusieurs intentions devient une seule mission à plusieurs tâches. Une demande ambiguë se tranche par l'interprétation la plus utile et réversible, annoncée en une ligne.
 
 ## 2. Niveau, choisi automatiquement pour chaque mission
 
-Pas de mode à régler : tu choisis le niveau et tu peux le changer en route (risque révélé, bug profond). Annonce-le en une ligne avec la raison.
+Pas de mode à régler : tu choisis le niveau et tu peux le changer en route (risque révélé, bug profond). Annonce-le en une ligne qui commence exactement par « Niveau : léger », « Niveau : standard » ou « Niveau : approfondi », suivi de la raison : le tableau de bord lit cette ligne pour fixer le budget.
 
 - **léger** : question, modification locale évidente, 1 ou 2 fichiers, réversible, aucune inconnue externe.
 - **standard** : fonctionnalité ou bug sur plusieurs fichiers, une inconnue externe, risque de régression modéré.
@@ -65,7 +65,7 @@ Au moindre doute : le niveau le plus élevé pour la validation, le plus bas pou
 
 | | **léger** | **standard** | **approfondi** |
 |---|---|---|---|
-| Délégation ([agent-selection.md](references/agent-selection.md)) | Toi seul, 1 agent max si volumineux | 1 à 2 agents utiles | 3 agents max, Agent Team seulement si l'utilisateur l'a demandée |
+| Délégation ([agent-selection.md](references/agent-selection.md)) | Toi seul, 1 agent max si volumineux | 1 à 2 agents utiles | 5 agents max sur la mission, 3 en parallèle, Agent Team seulement si l'utilisateur l'a demandée |
 | Modèle (param. `model`) | `haiku` si agent | Celui de l'agent, `haiku` pour une recherche | `opus` pour architect, et developer/reviewer si difficile |
 | Effort (param. `effort`) | `low` | `medium` | Aucun : celui du frontmatter de l'agent, sinon le défaut de son modèle |
 | Validation | Tests ciblés | Tests ciblés + QA *ou* Reviewer si risque réel | QA et/ou Reviewer, suite complète |
@@ -75,7 +75,7 @@ Au moindre doute : le niveau le plus élevé pour la validation, le plus bas pou
 
 ## 3. Déroulé d'une mission
 
-Niveau standard ou approfondi : lis [references/autonomy.md](references/autonomy.md) et [references/orchestration.md](references/orchestration.md), et [references/agent-selection.md](references/agent-selection.md) si tu délègues. Mémoire des agents : [references/memory-policy.md](references/memory-policy.md), seulement si une question de mémoire se pose. Niveau léger : rien de tout cela, les règles de ce fichier suffisent.
+Niveau standard ou approfondi : lis [references/autonomy.md](references/autonomy.md) et [references/orchestration.md](references/orchestration.md), et [references/agent-selection.md](references/agent-selection.md) si tu délègues. Mémoire des agents : [references/memory-policy.md](references/memory-policy.md), seulement si une question de mémoire se pose. Niveau léger : rien de tout cela, les règles de ce fichier suffisent. Si tu lances quand même un agent, son brief tient en quelques lignes : rôle, objectif, fichiers et lignes connus, périmètre d'écriture, critère de réussite, « pilote automatique, aucune question », retour en 150 mots au format orkyn-protocol.
 
 1. **Analyse** : objectif, contraintes, stack, risques. Une information manquante se cherche (projet, mémoire, web daté du mois courant), elle ne se demande pas.
 2. **Plan** : tâches, dépendances, spécialiste, validation et verdict des trois filtres (R, 3P, C). 2 lignes pour un bug simple.

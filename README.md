@@ -4,7 +4,7 @@ ORKYN est une équipe d'assistants pour Claude Code. Vous dites ce que vous voul
 
 Il sait aussi créer des applications mobiles, chercher et corriger les failles de sécurité de votre projet et lire votre boîte mail sans jamais rien y modifier.
 
-ORKYN fonctionne sur Mac, sur Windows et sur Linux.
+ORKYN fonctionne sur Mac, sur Linux et sur Windows (avec Git for Windows : les garde-fous sont des scripts bash).
 
 ## Installation
 
@@ -100,7 +100,7 @@ Pour Proton, installez l'application Proton Mail Bridge, laissez la ouverte, et 
 
 Outlook et Hotmail ne sont pas pris en charge. ORKYN lit un seul compte mail à la fois.
 
-Pour les mails, il faut aussi installer Node.js (version 24 ou plus), gratuit sur nodejs.org.
+Pour les mails, il faut aussi installer Node.js (version 24 ou plus), gratuit sur nodejs.org. Si `/orkyn inbox` répond que le mot de passe manque, tapez de nouveau `/plugin configure orkyn@orkyn`, saisissez le mot de passe d'application, puis redémarrez Claude Code : ce mot de passe est gardé dans le trousseau, pas dans les réglages.
 
 ## Sécurité
 
@@ -123,6 +123,19 @@ Redémarrez ensuite Claude Code.
 /plugin uninstall orkyn@orkyn
 /plugin marketplace remove orkyn
 ```
+
+## Développement
+
+Depuis le dossier du plugin :
+
+```
+bash tests/guards.sh        # garde-fous des agents
+bash tests/mission.sh       # verrou de vérification
+claude plugin validate .    # manifeste, hooks et mod
+claude plugin test .        # tableau de bord (tests/orkyn-mod.test.tsx)
+```
+
+Le test du tableau de bord se lance avec `claude plugin test`, pas avec `bun test` : il dépend du module `claude-code/testing` fourni par Claude Code.
 
 ## Licence
 

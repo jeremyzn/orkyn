@@ -40,7 +40,8 @@ norm() {
         if [ -d "$cand" ]; then cur=$(cd "$cand" && pwd -P)
         elif [ -L "$cand" ]; then
           link=$(readlink "$cand"); case "$link" in /*) ;; *) link="$cur/$link";; esac
-          cur=$(norm "$link")
+          # boucle de liens symboliques : profondeur bornée, le chemin reste tel quel
+          if [ "${_nd:-0}" -ge 40 ]; then cur="$cand"; else cur=$(_nd=$((${_nd:-0} + 1)) norm "$link"); fi
         else cur="$cand"; fi ;;
     esac
   done
@@ -81,7 +82,7 @@ esac
 [ "$mode" = "readonly" ] || exit 0
 
 case "$target" in
-  /tmp/*|/var/tmp/*|/private/tmp/*|/private/var/folders/*|/var/folders/*|*/appdata/local/temp/*) exit 0 ;;
+  /tmp/*|/var/tmp/*|/private/tmp/*|/private/var/tmp/*|/private/var/folders/*|/var/folders/*|*/appdata/local/temp/*) exit 0 ;;
 esac
 for t in "${TMPDIR:-}" "${TEMP:-}" "${TMP:-}"; do
   [ -n "$t" ] || continue

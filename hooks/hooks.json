@@ -32,7 +32,7 @@
         ]
       },
       {
-        "matcher": "mcp__plugin_orkyn_.*",
+        "matcher": "mcp__plugin_orkyn_.*|ReadMcpResourceTool|ListMcpResourcesTool",
         "hooks": [
           {
             "type": "command",

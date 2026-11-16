@@ -1,6 +1,6 @@
 ---
 name: orkyn-protocol
-description: Protocole commun des agents ORKYN. À invoquer par un coéquipier ORKYN d'une Agent Team.
+description: Protocole commun des agents ORKYN (autonomie, périmètre, sécurité, format de rapport). Préchargé par chaque agent orkyn-*, à invoquer aussi par un coéquipier ORKYN d'une Agent Team.
 user-invocable: false
 ---
 

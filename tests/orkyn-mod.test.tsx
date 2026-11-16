@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { TurnStepResult } from 'claude-code'
 
-import { detectLevel, fmt, isOrkynPrompt, parsePending } from '../hooks/orkyn-mod'
+import { detectLevel, fmt, isDeepWorkflow, isOrkynPrompt, parsePending } from '../hooks/orkyn-mod'
 
 const PANE = {
   plugin: 'orkyn',
@@ -45,6 +45,13 @@ test('fonctions pures : commande, niveau, actions à valider, format', async () 
   expect(isOrkynPrompt('/orkyn:orkyn aide')).toBe(true)
   expect(isOrkynPrompt('/orkynx')).toBe(false)
   expect(isOrkynPrompt('ajoute /orkyn')).toBe(false)
+  expect(isOrkynPrompt('/orkyn:audit src')).toBe(true)
+  expect(isOrkynPrompt('/orkyn:revue')).toBe(true)
+  expect(isOrkynPrompt('/orkyn:autre')).toBe(false)
+  expect(isDeepWorkflow('/orkyn:audit src')).toBe(true)
+  expect(isDeepWorkflow('/orkyn corrige le bug')).toBe(false)
+  expect(detectLevel('Niveau : standard, plusieurs fichiers.')).toBe('standard')
+  expect(detectLevel('**Niveau** : approfondi')).toBe('approfondi')
   expect(detectLevel('Niveau léger : question simple.')).toBe('léger')
   expect(detectLevel('## Rapport ORKYN (niveau approfondi)')).toBe('approfondi')
   expect(detectLevel('rien')).toBe(null)

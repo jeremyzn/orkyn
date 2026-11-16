@@ -69,7 +69,8 @@ const main = () => {
   if (provider === "none") {
     return fail("mails non configurés. Tapez /plugin configure orkyn@orkyn et choisissez votre fournisseur, votre adresse et un mot de passe d'application.");
   }
-  if (!addr || !pass) return fail("adresse mail ou mot de passe manquant dans la configuration du plugin orkyn.");
+  if (!addr) return fail("adresse mail manquante. Tapez /plugin configure orkyn@orkyn et renseignez l'adresse.");
+  if (!pass) return fail("mot de passe d'application manquant (option sensible, gardée dans le trousseau et non dans settings.json). Tapez /plugin configure orkyn@orkyn, saisissez de nouveau le mot de passe d'application, puis redémarrez Claude Code.");
   if (/\s/.test(addr) || !addr.includes("@")) return fail("adresse mail invalide.");
 
   const PROVIDERS = {

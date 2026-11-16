@@ -95,17 +95,26 @@ if is_windows; then os=Windows; elif [ "$(uname -s)" = Darwin ]; then os=macOS; 
 echo "- Système : $os"
 
 mail_provider="${CLAUDE_PLUGIN_OPTION_MAIL_PROVIDER:-${ORKYN_MAIL_PROVIDER:-}}"
+mail_address="${CLAUDE_PLUGIN_OPTION_MAIL_ADDRESS:-${ORKYN_MAIL_ADDRESS:-}}"
 if [ -z "$mail_provider" ]; then
   for f in "$proj/.claude/settings.local.json" "$proj/.claude/settings.json" "$HOME/.claude/settings.json"; do
     [ -f "$f" ] || continue
-    mail_provider=$(json_str "$(cat "$f" 2>/dev/null)" pluginConfigs orkyn@orkyn options mail_provider 2>/dev/null)
-    [ -n "$mail_provider" ] && break
+    js=$(cat "$f" 2>/dev/null)
+    mail_provider=$(json_str "$js" pluginConfigs orkyn@orkyn options mail_provider 2>/dev/null)
+    [ -n "$mail_provider" ] || continue
+    mail_address=$(json_str "$js" pluginConfigs orkyn@orkyn options mail_address 2>/dev/null)
+    break
   done
 fi
+# Le mot de passe est une option sensible, rangée hors des fichiers de réglages : il n'est pas vérifiable ici.
 case "$mail_provider" in
   "") echo "- Mails : configuration non détectable depuis ce contexte (le serveur mail le dira au premier /orkyn inbox)" ;;
   none) echo "- Mails : non configurés (fournisseur : none)" ;;
-  *) echo "- Mails : fournisseur $mail_provider configuré (lecture seule)" ;;
+  *) if [ -z "$mail_address" ]; then
+       echo "- Mails : fournisseur $mail_provider choisi mais adresse absente (/plugin configure orkyn@orkyn)"
+     else
+       echo "- Mails : fournisseur $mail_provider et adresse renseignés, mot de passe non vérifiable ici (lecture seule)"
+     fi ;;
 esac
 [ -f "$proj/CLAUDE.md" ] || [ -f "$proj/.claude/CLAUDE.md" ] && echo "- CLAUDE.md projet présent"
 exit 0

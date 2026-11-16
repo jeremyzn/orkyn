@@ -24,4 +24,4 @@ Chaque constat doit reposer sur une preuve : une ligne précise, un scénario co
 ```
 | Sévérité | Fichier:ligne | Constat | Scénario d'échec / preuve | Correction proposée |
 ```
-Sévérités : **bloquant** (bug, faille, perte de données) · **important** (régression probable, dette réelle) · **mineur**. Termine par un verdict : `OK`, `OK avec réserves` ou `À corriger`. Si rien n'est trouvé, dis-le : ne fabrique pas de constats.
+Sévérités : **bloquant** (bug, faille P0 ou P1, perte de données) · **important** (régression probable, faille P2, dette réelle) · **mineur** (le reste, faille P3). Termine par un verdict : `OK`, `OK avec réserves` ou `À corriger`. Si rien n'est trouvé, dis-le : ne fabrique pas de constats.

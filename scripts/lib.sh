@@ -171,7 +171,8 @@ json_strings() { _json strings "$@"; }
 #                                     (pem, key, p8, p12, pfx, id_rsa...), keystores Android (jks, keystore,
 #                                     key.properties), jetons de gestionnaires (.npmrc, .pypirc, .netrc),
 #                                     identifiants cloud (.aws/credentials, .kube/config, .docker/config.json,
-#                                     gh hosts.yml, comptes de service), états Terraform, dossiers .ssh et .gnupg.
+#                                     gh hosts.yml, comptes de service), états et variables Terraform, historiques
+#                                     de shell, ~/.claude.json, dossiers .ssh et .gnupg.
 #                                     Les clés publiques (.pub) restent lisibles.
 is_secret_path() {
   local p b
@@ -188,11 +189,15 @@ is_secret_path() {
     .npmrc|.yarnrc.yml|.pypirc|.netrc|_netrc|.git-credentials|.htpasswd) return 0 ;;
     credentials|credentials.json|client_secret*.json|service-account*.json|serviceaccount*.json) return 0 ;;
     secrets.json|secrets.yml|secrets.yaml|secrets.toml|.secrets|*.tfstate|*.tfstate.backup) return 0 ;;
+    *.tfvars.example|*.tfvars.sample) return 1 ;;
+    *.tfvars|*.auto.tfvars.json|.credentials.json|.bash_history|.zsh_history|.python_history|.node_repl_history|.psql_history|.mysql_history) return 0 ;;
   esac
   case "$p" in
     */.ssh/*|*/.gnupg/*|*/.aws/*|*/.azure/*|*/.config/gcloud/*|*/.kube/config|*/.docker/config.json) return 0 ;;
     */.config/gh/hosts.yml|*/.android/adbkey|*/.gradle/gradle.properties|*/.appstoreconnect/*) return 0 ;;
     */library/keychains/*|*/.password-store/*) return 0 ;;
   esac
+  # ~/.claude.json : configuration de Claude Code, peut contenir des jetons de serveurs MCP
+  [ -n "${HOME:-}" ] && [ "$p" = "$(printf '%s' "$HOME" | tr '[:upper:]' '[:lower:]')/.claude.json" ] && return 0
   return 1
 }

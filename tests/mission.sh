@@ -31,6 +31,16 @@ ok "$(blocks s2)" 0 "test lancé après la modification : pas de blocage"
 run edit "$(e s2 /p/src/d.ts)"; run bash "$(b s2 'npx tsc --noEmit')"
 ok "$(blocks s2)" 0 "typecheck compte comme vérification"
 
+run edit "$(e s2 /p/src/e.ts)"; run bash "$(b s2 'ls tests/ && cat build.gradle && grep -r check .')"
+ok "$(blocks s2)" 1 "ls tests ou cat build ne comptent pas comme vérification"
+run edit "$(e s2 /p/src/f.ts)"; run bash "$(b s2 'cd app && CI=1 ./gradlew test')"
+ok "$(blocks s2)" 0 "gradlew test après cd compte comme vérification"
+
+run start "$(p s4 '/orkyn:audit src')"; run edit "$(e s4 /p/a.go)"
+ok "$(blocks s4)" 1 "/orkyn:audit ouvre une mission"
+run edit "$(e s4 /p/b.go)"; run start "$(p s4 'oui vas-y')"
+ok "$(blocks s4)" 1 "réponse « oui » : la mission continue"
+
 run start "$(p s3 '/orkyn:orkyn fais X')"; run edit "$(e s3 /p/x.py)"
 run start "$(p s3 'ok 1')"
 ok "$(blocks s3)" 1 "réponse « ok 1 » : la mission continue"
