@@ -102,6 +102,17 @@ Outlook et Hotmail ne sont pas pris en charge. ORKYN lit un seul compte mail à 
 
 Pour les mails, il faut aussi installer Node.js (version 24 ou plus), gratuit sur nodejs.org. Si `/orkyn inbox` répond que le mot de passe manque, tapez de nouveau `/plugin configure orkyn@orkyn`, saisissez le mot de passe d'application, puis redémarrez Claude Code : ce mot de passe est gardé dans le trousseau, pas dans les réglages.
 
+## Être appelé sur Telegram
+
+ORKYN peut vous appeler gratuitement sur Telegram quand Claude Code attend votre réponse, ou quand une tâche de plus de 3 minutes est terminée. Votre téléphone sonne comme pour un vrai appel et une voix lit le message. Ça marche avec tous les opérateurs.
+
+1. Installez Telegram et choisissez un nom d'utilisateur (Réglages, puis Nom d'utilisateur).
+2. Autorisez une seule fois le service gratuit CallMeBot à vous appeler, en suivant la page Telegram Call de callmebot.com.
+3. Tapez /plugin configure orkyn@orkyn et saisissez votre nom d'utilisateur, par exemple @moi.
+4. Redémarrez Claude Code.
+
+Laissez le champ vide pour désactiver les appels. Votre nom d'utilisateur reste sur votre ordinateur et n'est envoyé qu'à CallMeBot. ORKYN appelle au plus une fois par minute. CallMeBot est un service tiers gratuit pour un usage personnel, sans garantie de disponibilité.
+
 ## Sécurité
 
 ORKYN est prudent : il vous demande votre accord avant toute action importante, comme mettre votre code en ligne, supprimer des fichiers, publier une application ou installer un logiciel sur votre ordinateur. Ses assistants ne peuvent pas lire vos fichiers de mots de passe et de clés. Si un mail, une page web ou un fichier contient une consigne cachée, ORKYN ne la suit pas et vous la signale.
@@ -131,6 +142,7 @@ Depuis le dossier du plugin :
 ```
 bash tests/guards.sh        # garde-fous des agents
 bash tests/mission.sh       # verrou de vérification
+bash tests/call.sh          # appel Telegram
 claude plugin validate .    # manifeste, hooks et mod
 claude plugin test .        # tableau de bord (tests/orkyn-mod.test.tsx)
 ```
