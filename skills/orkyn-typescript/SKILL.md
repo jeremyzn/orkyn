@@ -1,6 +1,6 @@
 ---
 name: orkyn-typescript
-description: Procédure ORKYN interne : conventions TypeScript, React et Next.js.
+description: Procédure Orkyn interne : conventions TypeScript, React et Next.js.
 user-invocable: false
 ---
 

@@ -8,7 +8,7 @@ const PANE = {
   component: 'Pane',
   requestId: 'orkyn',
   props: {
-    title: 'ORKYN',
+    title: 'Orkyn',
     isFocused: false,
     bodyColumns: 40,
     placement: 'dock',
@@ -53,7 +53,7 @@ test('fonctions pures : commande, niveau, actions à valider, format', async () 
   expect(detectLevel('Niveau : standard, plusieurs fichiers.')).toBe('standard')
   expect(detectLevel('**Niveau** : approfondi')).toBe('approfondi')
   expect(detectLevel('Niveau léger : question simple.')).toBe('léger')
-  expect(detectLevel('## Rapport ORKYN (niveau approfondi)')).toBe('approfondi')
+  expect(detectLevel('## Rapport Orkyn (niveau approfondi)')).toBe('approfondi')
   expect(detectLevel('rien')).toBe(null)
   const items = parsePending(
     '### À valider par vous\n1. Pousser sur GitHub : livraison → `git push`\n2. Publier la version : store\nRépondez « ok 1 »',
@@ -70,7 +70,7 @@ test('panneau vide hors mission, sur chaque surface', async $ => {
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect((await ui.find({ type: 'Text', text: /Aucune mission/ }))?.text).toBe(
-      'Aucune mission ORKYN dans cette session.',
+      'Aucune mission Orkyn dans cette session.',
     )
     await ui.unmount()
   }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ORKYN : lectures de fichiers (Read, Grep) des agents orkyn-*, appelé par guard.sh.
+# Orkyn : lectures de fichiers (Read, Grep) des agents orkyn-*, appelé par guard.sh.
 # Usage : secret-guard.sh   (entrée JSON du hook sur stdin)
 # Bloque (exit 2) la lecture d'un fichier de secrets (voir is_secret_path dans lib.sh) : un agent n'a jamais
 # besoin de la valeur d'un secret. Pour savoir quelles variables existent, il lit le modèle (.env.example)
@@ -13,7 +13,7 @@ input=$(cat)
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
 refuse() {
-  echo "ORKYN : lecture refusée sur $1 (fichier de secrets). Lis le modèle (.env.example) ou seulement les noms des variables, jamais les valeurs.${2:+ $2}" >&2
+  echo "Orkyn : lecture refusée sur $1 (fichier de secrets). Lis le modèle (.env.example) ou seulement les noms des variables, jamais les valeurs.${2:+ $2}" >&2
   exit 2
 }
 

@@ -1,6 +1,6 @@
 # Politique de mémoire
 
-La mémoire ORKYN repose sur le champ natif `memory` des sous-agents. L'« adaptation » d'ORKYN, c'est la relecture de notes persistantes. Ce n'est pas un réentraînement du modèle.
+La mémoire Orkyn repose sur le champ natif `memory` des sous-agents. L'« adaptation » d'Orkyn, c'est la relecture de notes persistantes. Ce n'est pas un réentraînement du modèle.
 
 ## Scopes par agent
 
@@ -8,7 +8,6 @@ La mémoire ORKYN repose sur le champ natif `memory` des sous-agents. L'« adapt
 |---|---|---|---|
 | orkyn-architect | `project` | `<projet>/.claude/agent-memory/orkyn-orkyn-architect/` | Décisions d'architecture validées, à versionner avec le code |
 | orkyn-developer | `local` | `<projet>/.claude/agent-memory-local/orkyn-orkyn-developer/` | Conventions, pièges et corrections propres au projet, non versionnés |
-| orkyn-mobile | `local` | `<projet>/.claude/agent-memory-local/orkyn-orkyn-mobile/` | Versions, commandes de build et simulateurs du projet |
 | orkyn-security | `local` | `<projet>/.claude/agent-memory-local/orkyn-orkyn-security/` | Faux positifs confirmés, zones sensibles, scanners disponibles |
 | orkyn-qa | `local` | `<projet>/.claude/agent-memory-local/orkyn-orkyn-qa/` | Zones fragiles et régressions récurrentes du projet |
 | orkyn-researcher | `user` | `~/.claude/agent-memory/orkyn-orkyn-researcher/` | Connaissances techniques valables d'un projet à l'autre |

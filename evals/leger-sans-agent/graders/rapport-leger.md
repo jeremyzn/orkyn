@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: 'ORKYN \(léger\)'
+pattern: 'Orkyn \(léger\)'
 target: last_message
 ---

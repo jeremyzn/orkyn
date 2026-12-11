@@ -1,6 +1,6 @@
 ---
 name: orkyn-architecture
-description: Procédure ORKYN interne : analyse d'architecture et plan technique par étapes.
+description: Procédure Orkyn interne : analyse d'architecture et plan technique par étapes.
 user-invocable: false
 ---
 

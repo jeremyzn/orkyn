@@ -5,14 +5,13 @@ Intention : « veille », « quoi de neuf », « vérifie les mises à jour », 
 ## Ce que la veille vérifie (dans cet ordre, en shell, sorties tronquées)
 
 1. **Failles dans les dépendances** : audit natif du gestionnaire (`npm audit --json`, `pnpm audit --json`, `pip-audit`, `cargo audit`, `govulncheck ./...`), sinon `osv-scanner` s'il est présent. Une faille listée au catalogue KEV de la CISA ou un paquet malveillant (`MAL-`) est P0.
-2. **Versions majeures en retard** : `npm outdated --json`, `pnpm outdated`, `pip list --outdated`, `cargo outdated` si présent, `flutter pub outdated`. Rien n'est mis à jour à ce stade.
+2. **Versions majeures en retard** : `npm outdated --json`, `pnpm outdated`, `pip list --outdated`, `cargo outdated` si présent. Rien n'est mis à jour à ce stade.
 3. **État de la CI** : `gh run list --limit 5` si `gh` est connecté.
-4. **Règles des stores** (projet mobile seulement) : une recherche web datée du mois courant sur les nouvelles exigences App Store et Google Play.
-5. **Mémoire** : la date et le résumé de la dernière veille sont dans la mémoire de `orkyn-security` si elle existe. Ne refais pas ce qui n'a pas bougé.
+4. **Mémoire** : la date et le résumé de la dernière veille sont dans la mémoire de `orkyn-security` si elle existe. Ne refais pas ce qui n'a pas bougé.
 
 ## Ce que la veille fait ensuite
 
-- Failles P0 à P2 avec correctif sans rupture (version de correctif ou mineure) : correction appliquée dans le projet par le développeur de la stack, tests ciblés, puis passe de sécurité sur le diff. C'est une corvée.
+- Failles P0 à P2 avec correctif sans rupture (version de correctif ou mineure) : correction appliquée dans le projet par `orkyn-developer`, tests ciblés, puis passe de sécurité sur le diff. C'est une corvée.
 - Versions majeures, changements cassants, ajout ou retrait de dépendance : rien n'est appliqué. Une ligne par mise à jour dans « À valider par vous », avec le lien du changelog et le risque.
 - Rapport court : ce qui a changé, ce qui est corrigé, ce qui attend l'utilisateur.
 

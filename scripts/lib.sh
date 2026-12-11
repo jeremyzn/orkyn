@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ORKYN : fonctions communes aux garde-fous, à sourcer (. lib.sh). Fonctionne sous macOS, Linux et
+# Orkyn : fonctions communes aux garde-fous, à sourcer (. lib.sh). Fonctionne sous macOS, Linux et
 # Windows (Git Bash, fourni avec Git pour Windows, que Claude Code utilise pour les hooks).
 #
 # json_str <json> <clé> [<clé>...]  → affiche la chaîne au chemin donné, ou rien si absente / pas une chaîne.
@@ -189,6 +189,7 @@ is_secret_path() {
     .npmrc|.yarnrc.yml|.pypirc|.netrc|_netrc|.git-credentials|.htpasswd) return 0 ;;
     credentials|credentials.json|client_secret*.json|service-account*.json|serviceaccount*.json) return 0 ;;
     secrets.json|secrets.yml|secrets.yaml|secrets.toml|.secrets|*.tfstate|*.tfstate.backup) return 0 ;;
+    .pgpass|.my.cnf|.s3cfg|.boto|*.kdbx|.terraformrc|credentials.tfrc.json|.vault-token|.vercel-token|auth.json) return 0 ;;
     *.tfvars.example|*.tfvars.sample) return 1 ;;
     *.tfvars|*.auto.tfvars.json|.credentials.json|.bash_history|.zsh_history|.python_history|.node_repl_history|.psql_history|.mysql_history) return 0 ;;
   esac
@@ -199,5 +200,39 @@ is_secret_path() {
   esac
   # ~/.claude.json : configuration de Claude Code, peut contenir des jetons de serveurs MCP
   [ -n "${HOME:-}" ] && [ "$p" = "$(printf '%s' "$HOME" | tr '[:upper:]' '[:lower:]')/.claude.json" ] && return 0
+  return 1
+}
+
+# has_invisible <texte>               → vrai si le texte contient des caractères Unicode invisibles ou trompeurs :
+#                                     contrôles bidirectionnels (U+202A à U+202E, U+2066 à U+2069, attaque Trojan
+#                                     Source), espace de largeur nulle U+200B, jointure de mots U+2060, caractères « tag » (U+E0000 à
+#                                     U+E007F) et sélecteurs de variante supplémentaires (U+E0100 à U+E01EF),
+#                                     utilisés pour cacher du code ou des consignes (GlassWorm, injection de prompt).
+#                                     Les jointures U+200C et U+200D (emoji, persan) restent permises.
+has_invisible() {
+  local re=$'\xe2\x80[\x8b\xaa-\xae]|\xe2\x81[\xa0\xa6-\xa9]|\xf3\xa0[\x80\x81\x84-\x87]'
+  printf '%s' "$1" | LC_ALL=C grep -qE "$re"
+}
+
+# is_persistent_path <chemin>         → vrai si écrire ce chemin installe du code exécuté plus tard sans relecture :
+#                                     réglages, hooks, agents, skills et commandes de Claude Code, .mcp.json, hooks,
+#                                     config et attributs git, CI, tâches et réglages d'éditeur, autres agents IA,
+#                                     devcontainer, .envrc, husky, démarrage du shell, LaunchAgents, systemd.
+is_persistent_path() {
+  local p; p=$(to_unix_path "$1" | tr '[:upper:]' '[:lower:]')
+  case "$p" in "~/"*|"~") p="$HOME/${p#\~/}" ;; /*) ;; *) p="/$p" ;; esac
+  p=$(printf '%s' "$p" | sed -E 's#/+#/#g; s#/(\./)+#/#g; s#^\./##')
+  p="${p%/}"; p="${p%/.}"
+  case "$p" in
+    */.claude/settings.json|*/.claude/settings.local.json|*/.mcp.json|*/.claude.json|\
+    */.claude/hooks|*/.claude/hooks/*|*/.claude/agents|*/.claude/agents/*|*/.claude/skills|*/.claude/skills/*|*/.claude/commands|*/.claude/commands/*|\
+    */.git/hooks|*/.git/hooks/*|*/.git/config|*/.git/info|*/.git/info/*|*/.gitattributes|*/.husky|*/.husky/*|*/.githooks|*/.githooks/*|\
+    */.github/workflows|*/.github/workflows/*|*/.gitlab-ci.yml|*/.vscode/tasks.json|*/.vscode/settings.json|\
+    */.cursor|*/.cursor/*|*/.gemini|*/.gemini/*|*/.codex|*/.codex/*|*/.windsurf|*/.windsurf/*|*/.continue|*/.continue/*|\
+    */.devcontainer|*/.devcontainer/*|*/.envrc|\
+    */.bashrc|*/.bash_profile|*/.bash_login|*/.bash_logout|*/.zshrc|*/.zprofile|*/.zshenv|*/.zlogin|*/.zlogout|*/.profile|*/.inputrc|\
+    */.config/fish/*|*/library/launchagents|*/library/launchagents/*|*/.config/systemd/*|*/.config/autostart/*) return 0 ;;
+  esac
+  [ -n "${HOME:-}" ] && case "$p" in "$(printf '%s' "$HOME" | tr '[:upper:]' '[:lower:]')/.claude/"*) case "$p" in */agent-memory/*) ;; *) return 0 ;; esac ;; esac
   return 1
 }

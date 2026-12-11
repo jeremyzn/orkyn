@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# ORKYN : verrou « pas de fin de mission sans vérification » (hooks UserPromptSubmit, PostToolUse, Stop).
+# Orkyn : verrou « pas de fin de mission sans vérification » (hooks UserPromptSubmit, PostToolUse, Stop).
 # Usage : mission.sh <start|edit|bash|stop>   (entrée JSON du hook sur stdin)
 #  - start : un message qui commence par /orkyn, /orkyn:audit ou /orkyn:revue ouvre une mission pour cette session.
 #  - edit  : une modification d'un fichier de code pendant la mission est comptée.
 #  - bash  : une commande qui lance un test, un lint, un typecheck, une analyse ou un build est comptée (is_check).
 #  - stop  : si du code a changé depuis la dernière vérification, bloque la fin UNE fois par modification,
 #            avec la consigne de vérifier ou d'expliquer dans « Non vérifié ».
-# Hors mission ORKYN : sortie immédiate, rien n'est bloqué. Zéro token tant qu'il ne bloque pas.
+# Hors mission Orkyn : sortie immédiate, rien n'est bloqué. Zéro token tant qu'il ne bloque pas.
 # Termine toujours avec le code 0 (un hook qui échoue ne doit jamais gêner la session).
 set -u
 type="${1:-}"
@@ -36,7 +36,7 @@ is_check() {
   local seg
   while IFS= read -r seg; do
     seg=$(printf '%s' "$seg" | sed -E 's/^[[:space:]]*(time[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*//')
-    printf '%s' "$seg" | grep -qiE '^((npx|bunx|pnpm[[:space:]]+(exec|dlx)|yarn[[:space:]]+dlx|uv[[:space:]]+run|poetry[[:space:]]+run|python[0-9.]*[[:space:]]+-m)[[:space:]]+)?([^[:space:]]*/)?(pytest|vitest|jest|mocha|ava|tap|playwright|cypress|rspec|phpunit|tsc|vue-tsc|eslint|biome|oxlint|prettier[[:space:]].*--check|ruff|mypy|pyright|flake8|pylint|unittest|golangci-lint|shellcheck|ktlint|detekt|swiftlint|xcodebuild|gradlew?|mvnw?|dotnet[[:space:]]+(test|build)|make[[:space:]]+(test|check|lint|build)|deno[[:space:]]+(test|check|lint)|cargo[[:space:]]+(test|check|clippy|build)|go[[:space:]]+(test|vet|build)|swift[[:space:]]+(test|build)|flutter[[:space:]]+(test|analyze|build)|dart[[:space:]]+(test|analyze)|(npm|pnpm|yarn|bun)([[:space:]]+run)?[[:space:]]+[a-z:-]*(test|lint|check|typecheck|type-check|build|verify|e2e|ci)[a-z:-]*|bun[[:space:]]+test|claude[[:space:]]+plugin[[:space:]]+(validate|test)|(ba|z)?sh[[:space:]]+[^[:space:]]*(test|check|guards|lint|verify)[^[:space:]]*)([[:space:]]|$)' && return 0
+    printf '%s' "$seg" | grep -qiE '^((npx|bunx|pnpm[[:space:]]+(exec|dlx)|yarn[[:space:]]+dlx|uv[[:space:]]+run|poetry[[:space:]]+run|python[0-9.]*[[:space:]]+-m)[[:space:]]+)?([^[:space:]]*/)?(pytest|vitest|jest|mocha|ava|tap|playwright|cypress|rspec|phpunit|tsc|vue-tsc|eslint|biome|oxlint|prettier[[:space:]].*--check|ruff|mypy|pyright|flake8|pylint|unittest|golangci-lint|shellcheck|semgrep|opengrep|betterleaks|gitleaks|osv-scanner|zizmor|actionlint|hadolint|ktlint|detekt|gradlew?|mvnw?|dotnet[[:space:]]+(test|build)|make[[:space:]]+(test|check|lint|build)|deno[[:space:]]+(test|check|lint)|cargo[[:space:]]+(test|check|clippy|build)|go[[:space:]]+(test|vet|build)|swift[[:space:]]+(test|build)|(npm|pnpm|yarn|bun)([[:space:]]+run)?[[:space:]]+[a-z:-]*(test|lint|check|typecheck|type-check|build|verify|e2e|ci)[a-z:-]*|bun[[:space:]]+test|claude[[:space:]]+plugin[[:space:]]+(validate|test)|(ba|z)?sh[[:space:]]+[^[:space:]]*(test|check|guards|lint|verify)[^[:space:]]*)([[:space:]]|$)' && return 0
   done < <(printf '%s\n' "$1" | tr ';&|\n' '\n\n\n\n')
   return 1
 }
@@ -70,7 +70,7 @@ case "$type" in
     load
     if [ "$edits" -gt "$checks" ] && [ "$blocked" != "$edits" ]; then
       blocked=$edits; save
-      printf '%s\n' '{"decision":"block","reason":"ORKYN : du code a été modifié depuis la dernière vérification. Avant de rendre le rapport, lance la vérification ciblée (voir « Commandes du projet » dans le contexte de la mission). Si aucune vérification n’est possible, dis le clairement dans « Non vérifié » avec la raison, puis termine."}'
+      printf '%s\n' '{"decision":"block","reason":"Orkyn : du code a été modifié depuis la dernière vérification. Avant de rendre le rapport, lance la vérification ciblée (voir « Commandes du projet » dans le contexte de la mission). Si aucune vérification n’est possible, dis le clairement dans « Non vérifié » avec la raison, puis termine."}'
     fi ;;
 esac
 exit 0

@@ -45,7 +45,7 @@ run start "$(p s3 '/orkyn:orkyn fais X')"; run edit "$(e s3 /p/x.py)"
 run start "$(p s3 'ok 1')"
 ok "$(blocks s3)" 1 "réponse « ok 1 » : la mission continue"
 run edit "$(e s3 /p/y.py)"; run start "$(p s3 'autre chose sans orkyn')"
-ok "$(blocks s3)" 0 "nouvelle demande hors ORKYN : mission fermée"
+ok "$(blocks s3)" 0 "nouvelle demande hors Orkyn : mission fermée"
 run start "$(p '../x' '/orkyn a')"
 ok "$(ls "$CLAUDE_PLUGIN_DATA" | grep -c x)" 0 "identifiant de session dangereux ignoré"
 

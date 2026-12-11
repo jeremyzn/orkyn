@@ -5,7 +5,7 @@
 Un sous-agent ne voit pas la conversation. Il ne connaît que ton brief. Chaque appel Agent contient :
 
 ```
-Mission ORKYN : <rôle attendu>
+Mission Orkyn : <rôle attendu>
 Date du jour : <AAAA-MM-JJ, depuis le contexte injecté>
 Objectif : <résultat concret attendu : les 3 phrases du filtre Règle>
 Contexte : <ce qui est établi : fichiers clés, décisions, résultats d'autres agents (résumés, pas recopiés)>
@@ -14,7 +14,7 @@ Hors périmètre : <ce qu'il ne faut pas toucher>
 Critères de réussite : <comment on saura que c'est fait, par exemple commande de test à faire passer>
 Niveau : <léger|standard|approfondi>, <conséquence concrète, ex. « tests ciblés uniquement »>
 Autonomie : pilote automatique, aucune question. Cherche ce qui manque (sources web du mois courant en priorité, datées). Hypothèse prudente et réversible plutôt que blocage. Action réservée : prépare la commande et rapporte la.
-Outils présents : <liste du contexte injecté, utile aux agents mobile et security>
+Outils présents : <liste du contexte injecté, utile à l'agent security>
 Commandes du projet : <ligne « Commandes du projet » du contexte injecté, pour ne pas les rechercher>
 Autorisations accordées par l'utilisateur : <aucune | liste exacte, ex. « commit local »>
 Déjà fait : <ce que tu as lu ou vérifié, pour qu'il ne le refasse pas>

@@ -1,6 +1,6 @@
 ---
 name: orkyn-code-review
-description: Procédure ORKYN interne : revue de code avec constats vérifiés classés par sévérité.
+description: Procédure Orkyn interne : revue de code avec constats vérifiés classés par sévérité.
 user-invocable: false
 ---
 

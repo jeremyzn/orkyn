@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# ORKYN : écriture de fichiers (Write|Edit|NotebookEdit) des agents orkyn-*, appelé par guard.sh.
+# Orkyn : écriture de fichiers (Write|Edit|NotebookEdit) des agents orkyn-*, appelé par guard.sh.
 # Usage : memory-guard.sh <readonly|write> <nom-agent>   (entrée JSON du hook sur stdin)
 # Le dossier de mémoire d'un agent de plugin s'appelle orkyn-<nom-agent> (ex. orkyn-orkyn-qa). Le nom nu reste admis.
 #  - tous modes : bloque (exit 2) les fichiers de configuration (settings, .mcp.json, ~/.claude.json,
-#    tout ~/.claude/ hors la mémoire utilisateur de l'agent) et la mémoire des autres agents.
+#    tout ~/.claude/ hors la mémoire utilisateur de l'agent), la mémoire des autres agents, et les points
+#    de persistance d'un code malveillant : hooks, agents et réglages de .claude/ du projet, hooks et config
+#    git, workflows de CI, tâches et réglages d'éditeur, configurations d'autres agents IA.
+#  - tous modes : bloque un contenu qui contient des caractères Unicode invisibles (has_invisible, lib.sh).
 #  - tous modes : une écriture dans .claude/agent-memory-local/ garantit un .gitignore ("*").
 #  - readonly : n'autorise que la mémoire de l'agent et les dossiers temporaires. Fail-closed
 #    (exit 2) si l'entrée est illisible.
@@ -14,7 +17,7 @@ agent="${2:-}"
 
 fail() {
   [ "$mode" = "readonly" ] || exit 0
-  echo "ORKYN : écriture refusée (entrée du hook illisible ou parseur absent). Rôle en lecture seule." >&2
+  echo "Orkyn : écriture refusée (entrée du hook illisible ou parseur absent). Rôle en lecture seule." >&2
   exit 2
 }
 
@@ -59,7 +62,7 @@ lower=$(printf '%s' "$target" | tr '[:upper:]' '[:lower:]')
 homel=$(printf '%s' "$home" | tr '[:upper:]' '[:lower:]')
 
 block_config() {
-  echo "ORKYN : écriture refusée sur $target. Fichier de configuration : action réservée au coordinateur après accord de l'utilisateur." >&2
+  echo "Orkyn : écriture refusée sur $target. Configuration, CI ou point d'exécution automatique : action réservée au coordinateur après accord de l'utilisateur." >&2
   exit 2
 }
 
@@ -68,6 +71,15 @@ case "$lower" in
   "$homel/.claude/"*) case "$target" in "$home/.claude/agent-memory/$agent/"*|"$home/.claude/agent-memory/orkyn-$agent/"*) ;; *) block_config ;; esac ;;
 esac
 
+# Persistance : code exécuté plus tard sans relecture (lib.sh)
+is_persistent_path "$target" && block_config
+
+# Texte invisible (Trojan Source, consignes cachées) dans le contenu écrit
+if has_invisible "$(json_strings "$input" tool_input 2>/dev/null)"; then
+  echo "Orkyn : écriture refusée sur $target. Le contenu contient des caractères Unicode invisibles ou bidirectionnels (code ou consigne cachés). Retire les et réessaie." >&2
+  exit 2
+fi
+
 case "$target" in
   */.claude/agent-memory-local/"$agent"/*|*/.claude/agent-memory-local/"orkyn-$agent"/*)
     root="${target%%/.claude/agent-memory-local/*}/.claude/agent-memory-local"
@@ -75,7 +87,7 @@ case "$target" in
     exit 0 ;;
   */.claude/agent-memory/"$agent"/*|*/.claude/agent-memory/"orkyn-$agent"/*) exit 0 ;;
   */.claude/agent-memory/*|*/.claude/agent-memory-local/*)
-    echo "ORKYN : écriture refusée sur $target. Mémoire d'un autre agent." >&2
+    echo "Orkyn : écriture refusée sur $target. Mémoire d'un autre agent." >&2
     exit 2 ;;
 esac
 
@@ -91,5 +103,5 @@ for t in "${TMPDIR:-}" "${TEMP:-}" "${TMP:-}"; do
   [ "$t" != "/" ] && [ "$t" != "$home" ] || continue
   case "$target" in "$t"/*) exit 0 ;; esac
 done
-echo "ORKYN : écriture refusée sur $target. Cet agent est en lecture seule sur le projet (seule sa mémoire d'agent ou un dossier temporaire est autorisé). Décris la modification dans ton rapport." >&2
+echo "Orkyn : écriture refusée sur $target. Cet agent est en lecture seule sur le projet (seule sa mémoire d'agent ou un dossier temporaire est autorisé). Décris la modification dans ton rapport." >&2
 exit 2

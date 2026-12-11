@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ORKYN : carte du projet (commandes de vérification et dossiers clés), injectée par context.sh.
+# Orkyn : carte du projet (commandes de vérification et dossiers clés), injectée par context.sh.
 # Usage : project-map.sh <dossier projet> [dossier de cache]
 # Calcul en shell, sans token. Mise en cache par projet, recalculée seulement si un manifeste change.
 # Lecture seule dans le projet. Termine toujours avec le code 0.
@@ -10,11 +10,11 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 
 manifests="package.json pnpm-lock.yaml yarn.lock bun.lock bun.lockb package-lock.json Makefile justfile pyproject.toml \
-setup.cfg tox.ini requirements.txt Cargo.toml go.mod pubspec.yaml build.gradle build.gradle.kts settings.gradle.kts \
+setup.cfg tox.ini requirements.txt Cargo.toml go.mod build.gradle build.gradle.kts settings.gradle.kts \
 Package.swift deno.json composer.json Gemfile .golangci.yml .golangci.yaml .claude-plugin/plugin.json"
 
 signature() {
-  # La version de ce script fait partie de la signature : une mise à jour d'ORKYN recalcule les cartes.
+  # La version de ce script fait partie de la signature : une mise à jour d'Orkyn recalcule les cartes.
   local m out="v:$(cksum < "$here/project-map.sh" | cut -d' ' -f1) tests:$(ls -1 "$proj/tests" 2>/dev/null | cksum | cut -d' ' -f1)"
   for m in $manifests; do
     [ -f "$proj/$m" ] && out="$out $m:$(wc -c < "$proj/$m" | tr -d ' '):$(cksum < "$proj/$m" | cut -d' ' -f1)"
@@ -54,13 +54,9 @@ compute() {
     add test "go test ./..."; add lint "go vet ./..."
     { [ -f "$proj/.golangci.yml" ] || [ -f "$proj/.golangci.yaml" ]; } && add lint "golangci-lint run"
   fi
-  if [ -f "$proj/pubspec.yaml" ]; then
-    if grep -q flutter "$proj/pubspec.yaml" 2>/dev/null; then add test "flutter test"; add lint "flutter analyze"
-    else add test "dart test"; add lint "dart analyze"; fi
-  fi
   if [ -f "$proj/build.gradle" ] || [ -f "$proj/build.gradle.kts" ]; then
     g="gradle"; [ -x "$proj/gradlew" ] && g="./gradlew"
-    add test "$g test -q"; add lint "$g lint -q"; add build "$g assembleDebug -q"
+    add test "$g test -q"; add build "$g build -q"
   fi
   [ -f "$proj/Package.swift" ] && { add test "swift test"; add build "swift build"; }
   [ -f "$proj/deno.json" ] && { add test "deno test"; add lint "deno lint"; }
@@ -77,7 +73,7 @@ compute() {
   local dirs="" d n=0
   for d in "$proj"/*/; do
     d=$(basename "$d")
-    case "$d" in node_modules|dist|build|out|target|vendor|coverage|tmp|__pycache__|Pods|DerivedData) continue ;; esac
+    case "$d" in node_modules|dist|build|out|target|vendor|coverage|tmp|__pycache__|.venv) continue ;; esac
     dirs="$dirs $d"; n=$((n + 1)); [ "$n" -ge 12 ] && { dirs="$dirs …"; break; }
   done
   echo "- Dossiers clés :${dirs:- aucun}"

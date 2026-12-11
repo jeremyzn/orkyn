@@ -1,6 +1,6 @@
 ---
 name: orkyn-debugging
-description: Procédure ORKYN interne : reproduire, isoler, cause racine, correction minimale prouvée par un test.
+description: Procédure Orkyn interne : reproduire, isoler, cause racine, correction minimale prouvée par un test.
 user-invocable: false
 ---
 

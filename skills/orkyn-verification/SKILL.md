@@ -1,6 +1,6 @@
 ---
 name: orkyn-verification
-description: Procédure ORKYN interne : trouver et lancer test, lint et typecheck, interpréter honnêtement.
+description: Procédure Orkyn interne : trouver et lancer test, lint et typecheck, interpréter honnêtement.
 user-invocable: false
 ---
 

@@ -1,4 +1,4 @@
-// ORKYN : tableau de bord et budget de tokens par mission (mod Claude Code).
+// Orkyn : tableau de bord et budget de tokens par mission (mod Claude Code).
 // Ne coûte aucun token au modèle, sauf les deux rappels de budget (80 % et 100 %).
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
@@ -6,7 +6,7 @@ import type { Register } from 'claude-code'
 import type { AgentUsage, Mission, Niveau, Pending, Usage } from '../types'
 
 const PANE = 'orkyn'
-const TITLE = 'ORKYN'
+const TITLE = 'Orkyn'
 
 // Budget en tokens nouveaux (entrée hors cache, écriture de cache, sortie) par niveau.
 // Les lectures de cache sont affichées à part : elles coûtent environ dix fois moins.
@@ -86,32 +86,32 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'orkyn-panneau',
-      description: 'ORKYN : ouvre le tableau de bord (mission, tokens, budget)',
+      description: 'Orkyn : ouvre le tableau de bord (mission, tokens, budget)',
     })
     await $.command.register({
       name: 'orkyn-budget',
-      description: 'ORKYN : fixe le budget de tokens des missions (nombre, ou auto)',
+      description: 'Orkyn : fixe le budget de tokens des missions (nombre, ou auto)',
     })
     return next(e)
   })
 
   on('command.run', { command: 'orkyn-panneau' }, async $ => {
     await $.ui.open({ id: PANE, title: TITLE })
-    return { text: 'Tableau de bord ORKYN ouvert.' }
+    return { text: 'Tableau de bord Orkyn ouvert.' }
   })
 
   on('command.run', { command: 'orkyn-budget' }, async ($, e) => {
     const arg = (e.args ?? '').trim().toLowerCase().replace(/[\s_.]/g, '')
     if (arg === '' || arg === 'auto') {
       await update($, customBudget, () => null)
-      return { text: 'Budget ORKYN automatique : léger 60 k, standard 300 k, approfondi 1 M tokens.' }
+      return { text: 'Budget Orkyn automatique : léger 60 k, standard 300 k, approfondi 1 M tokens.' }
     }
     const m = /^(\d+)(k|m)?$/.exec(arg)
     if (!m) return { text: 'Usage : /orkyn-budget 200k, /orkyn-budget 1m ou /orkyn-budget auto' }
     const n = Number(m[1]) * (m[2] === 'm' ? 1_000_000 : m[2] === 'k' ? 1000 : 1)
     await update($, customBudget, () => n)
     await update($, mission, ms => ({ ...ms, budget: n }))
-    return { text: `Budget ORKYN fixé à ${fmt(n)} tokens par mission.` }
+    return { text: `Budget Orkyn fixé à ${fmt(n)} tokens par mission.` }
   })
 
   // Nouvelle mission : chaque /orkyn remet les compteurs à zéro et ouvre le panneau.
@@ -140,7 +140,7 @@ export const register: Register = on => {
     const ms = await read($, mission)
     if (ms.isActive && ms.isWarned100) {
       return {
-        deny: `Budget ORKYN atteint (${fmt(ms.budget)} tokens) : aucun nouvel agent. Conclus avec ce que tu as, ou l'utilisateur relève le budget avec /orkyn-budget.`,
+        deny: `Budget Orkyn atteint (${fmt(ms.budget)} tokens) : aucun nouvel agent. Conclus avec ce que tu as, ou l'utilisateur relève le budget avec /orkyn-budget.`,
       }
     }
     const r = await next(e)
@@ -181,23 +181,23 @@ export const register: Register = on => {
     const now = await read($, mission)
     if (used >= budget && !now.isWarned100) {
       await update($, mission, cur => ({ ...cur, isWarned80: true, isWarned100: true }))
-      $.ui.toast(`ORKYN : budget atteint (${fmt(used)} sur ${fmt(budget)} tokens)`)
+      $.ui.toast(`Orkyn : budget atteint (${fmt(used)} sur ${fmt(budget)} tokens)`)
       await $.session
         .append({
           message: {
             type: 'user',
-            content: [{ type: 'text', text: `[Budget ORKYN] Budget de la mission atteint : ${fmt(used)} tokens sur ${fmt(budget)}. Conclus maintenant : termine la modification en cours, lance la vérification ciblée et rends le rapport. Plus aucun nouvel agent (refusé). Mets ce qui reste dans « Actions restantes ».` }],
+            content: [{ type: 'text', text: `[Budget Orkyn] Budget de la mission atteint : ${fmt(used)} tokens sur ${fmt(budget)}. Conclus maintenant : termine la modification en cours, lance la vérification ciblée et rends le rapport. Plus aucun nouvel agent (refusé). Mets ce qui reste dans « Actions restantes ».` }],
           },
         })
         .catch(() => undefined)
     } else if (used >= budget * 0.8 && !now.isWarned80) {
       await update($, mission, cur => ({ ...cur, isWarned80: true }))
-      $.ui.toast(`ORKYN : 80 % du budget utilisé (${fmt(used)} sur ${fmt(budget)})`)
+      $.ui.toast(`Orkyn : 80 % du budget utilisé (${fmt(used)} sur ${fmt(budget)})`)
       await $.session
         .append({
           message: {
             type: 'user',
-            content: [{ type: 'text', text: `[Budget ORKYN] 80 % du budget de la mission utilisé : ${fmt(used)} tokens sur ${fmt(budget)}. Finis la tâche en cours sans ouvrir de nouveau chantier, et prépare le rapport.` }],
+            content: [{ type: 'text', text: `[Budget Orkyn] 80 % du budget de la mission utilisé : ${fmt(used)} tokens sur ${fmt(budget)}. Finis la tâche en cours sans ouvrir de nouveau chantier, et prépare le rapport.` }],
           },
         })
         .catch(() => undefined)
@@ -237,7 +237,7 @@ export const register: Register = on => {
     if (!ms.isActive) {
       return (
         <Box flexDirection="column">
-          <Text dimColor>Aucune mission ORKYN dans cette session.</Text>
+          <Text dimColor>Aucune mission Orkyn dans cette session.</Text>
           <Text dimColor>Lancez /orkyn suivi de votre demande.</Text>
         </Box>
       )
@@ -251,7 +251,7 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column">
-        <Text bold>{ms.prompt || 'Mission ORKYN'}</Text>
+        <Text bold>{ms.prompt || 'Mission Orkyn'}</Text>
         <Text dimColor>
           {ms.isRunning ? 'en cours' : 'terminée'} · niveau {ms.level ?? 'en attente'}
         </Text>

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ORKYN : monitor de CI (monitors/monitors.json), démarré au premier /orkyn de la session.
+# Orkyn : monitor de CI (monitors/monitors.json), démarré au premier /orkyn de la session.
 # Surveille les exécutions GitHub Actions de la branche courante et n'écrit QUE sur un échec
 # ou un retour au vert : chaque ligne écrite devient une notification pour Claude (donc des tokens).
 # Sans gh connecté, sans dépôt git ou sans remote GitHub : reste muet et ne consomme rien.

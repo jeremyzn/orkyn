@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# ORKYN : commandes Bash des agents orkyn-*, appelé par guard.sh.
+# Orkyn : commandes Bash des agents orkyn-*, appelé par guard.sh.
 # Usage : bash-guard.sh <readonly|write|raw>   (entrée JSON du hook sur stdin)
 # Mode raw (appelé par guard.sh quand aucun lecteur JSON ne comprend l'entrée) : règles du mode write
 # appliquées au texte brut grossièrement déséchappé. Faux positifs acceptés.
 # Bloque (exit 2) les commandes dont l'effet est externe ou destructif : push, reset --hard, clean -f,
-# restauration de l'arbre de travail, publication, déploiement, rm -rf hors /tmp ou /var/tmp, sudo, curl|sh.
+# restauration de l'arbre de travail, publication, déploiement, rm -rf hors /tmp ou /var/tmp, sudo, curl|sh,
+# envoi de données vers un hôte distant, écriture dans un point de persistance (hooks, CI, config d'agents),
+# texte Unicode invisible, chaîne de plus de 50 sous-commandes.
 # `git stash` n'est bloqué qu'en readonly.
 # FILET DE SÉCURITÉ, PAS UNE GARANTIE : l'analyse est textuelle, l'obscurcissement la contourne
 # (variables, eval, base64, guillemets dans le nom de commande, script externe...). Si l'entrée est
@@ -45,9 +47,15 @@ cmd=$(printf '%s\n' "$cmd" | sed -E "s/(^|[[:space:]])(-m|--message)([[:space:]]
     END { if (skip) flush() }')
 
 deny() {
-  echo "ORKYN : commande bloquée ($1). Action réservée au coordinateur après accord explicite de l'utilisateur." >&2
+  echo "Orkyn : commande bloquée ($1). Action réservée au coordinateur après accord explicite de l'utilisateur." >&2
   exit 2
 }
+
+# Texte invisible ou bidirectionnel : commande différente de ce qu'elle paraît
+has_invisible "$cmd" && deny "caractères Unicode invisibles dans la commande"
+# Chaîne très longue : au delà de 50 sous-commandes, les règles deny de Claude Code ne sont plus toutes appliquées
+nseg=$(printf '%s\n' "$cmd" | tr ';&|\n(`' '\n\n\n\n\n\n' | grep -c '[^[:space:]]')
+[ "$nseg" -gt 50 ] && deny "plus de 50 sous-commandes enchaînées, découpe la commande"
 
 # curl|wget envoyé vers un shell (sur la commande brute, avant découpage)
 if [[ "$cmd" =~ (curl|wget)[^|]*\|[[:space:]]*(sudo[[:space:]]+)?(ba|z|da)?sh([[:space:]]|$) ]] \
@@ -68,6 +76,7 @@ fi
 # Séparateurs remplacés par des espaces, guillemets et antislashs retirés (git "push", git pu\sh),
 # chemins des binaires réduits à leur nom (/usr/bin/git → git), bornes espace pour les motifs
 n=" $(printf '%s' "$cmd" | sed -E "s/(git[[:space:]]+(-[^[:space:]]+[[:space:]]+)*)(-C|-c|--git-dir|--work-tree|--namespace)([[:space:]]+|=)\"[^\"]*\"/\1\3 X/g; s/(git[[:space:]]+(-[^[:space:]]+[[:space:]]+)*)(-C|-c|--git-dir|--work-tree|--namespace)([[:space:]]+|=)'[^']*'/\1\3 X/g" | tr '\n;&|()`' '       ' | tr -d "\"'\\\\") "
+n_full="$n"
 n=$(printf '%s' "$n" | sed -E 's#([[:space:]])[^[:space:]]*/([A-Za-z0-9._+-]+)#\1\2#g')
 S='[[:space:]]'
 G="${S}git${S}+(-[^[:space:]]+${S}+([^-[:space:]][^[:space:]]*${S}+)?)*"
@@ -95,6 +104,13 @@ if has "${S}(python[0-9.]*|node|bun|deno|ruby|perl|php)${S}+(.*${S})?(-c|-e|-E|-
    && [[ "$n" =~ (git[^a-z]+push|publish|deploy|rm[^a-z]+-[a-z]*r|reset[^a-z]+--hard|--prod) ]]; then
   deny "commande interdite lancée depuis un interpréteur"
 fi
+has "${G}config${S}+(.*${S})?(--global|--system)${S}" && ! has "${G}config${S}+(.*${S})?(--get|--get-all|--list|-l)${S}" && deny "git config global"
+nl=$(printf '%s' "$n_full" | tr '[:upper:]' '[:lower:]')
+nl="${nl//core.pager=cat /}"; nl="${nl//core.pager=less /}"; nl="${nl//core.pager=more /}"   # pagers usuels permis
+re_gitcfg='(core\.(hookspath|sshcommand|fsmonitor|pager|editor|gitproxy|askpass)|alias\.|credential\.|include\.path|includeif\.|filter\.|diff\.[^[:space:]]+\.textconv|url\.|protocol\.[^[:space:]]*allow)'
+[[ "$nl" =~ ${G}config${S}+(.*${S})?$re_gitcfg ]] && deny "git config qui exécute du code ou détourne le dépôt"
+[[ "$nl" =~ ${S}git${S}+(.*${S})?-c${S}*$re_gitcfg ]] && deny "git -c qui exécute du code"
+has "${S}(npm|pnpm|yarn)${S}+(config${S}+(set|delete|edit)|set${S})" && deny "réglage global du gestionnaire de paquets"
 has "${S}gh${S}+pr${S}+(create|merge)${S}" && deny "gh pr create/merge"
 has "${S}gh${S}+release${S}" && deny "gh release"
 has "${S}gh${S}+repo${S}+(create|delete)${S}" && deny "gh repo create/delete"
@@ -184,11 +200,59 @@ has "${S}pip3?${S}+install${S}+(.*${S})?(--user|--break-system-packages)${S}" &&
 has "${S}dart${S}+pub${S}+global${S}+activate${S}" && deny "installation globale (dart pub global)"
 has "${S}(sdkmanager|xcodes${S}+install|rustup${S}+(update|toolchain${S}+install|target${S}+add)|flutter${S}+(upgrade|channel${S}+[a-z]))" && deny "mise à jour de la chaîne d'outils"
 
+# Envoi de données vers l'extérieur (exfiltration) : seuls localhost et 127.0.0.1 peuvent recevoir des données.
+# Un client HTTP qui envoie un corps, un fichier ou une URL calculée ($VAR, $(...)) vers un autre hôte est refusé.
+# Les téléchargements simples (curl -sSL https://..., sans corps) restent permis.
+re_host='^([a-z][a-z0-9+.-]*://)?(([A-Za-z0-9-]+\.)+[A-Za-z]{2,}|[0-9]{1,3}(\.[0-9]{1,3}){3}|\[[0-9a-fA-F:]+\])(:[0-9]+)?([/?#].*)?$'
+re_local='^([a-z]+://)?(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)([:/?#]|$)'
+while IFS= read -r seg; do
+  set -f; set -- $seg; set +f
+  first="${1##*/}"
+  case "$first" in
+    curl|wget|http|https|xh|httpie) ;;
+    nc|ncat|netcat|socat|telnet|scp|sftp|ftp) deny "$first, connexion réseau sortante" ;;
+    *) continue ;;
+  esac
+  shift
+  send=0 remote=0 dyn=0 skip=0
+  for t in "$@"; do
+    t="${t//[\"\']/}"
+    if [ "$skip" = 1 ]; then skip=0; case "$t" in *'$('*) dyn=1 ;; esac; continue; fi
+    case "$t" in
+      -d|--data|--data-*|-F|--form|--form-string|-T|--upload-file|--json|--post-data|--post-file|--body-data|--body-file) send=1 skip=1; continue ;;
+      -d?*|-T?*|--data=*|--data-*=*|-F?*|--header=*'$('*|--form=*|--json=*|--post-data=*|--post-file=*|--body-data=*|--body-file=*|--method=*|-XPOST|-XPUT|-XPATCH) send=1; continue ;;
+      -X|--request|-H|--header|-o|--output|-u|--user|-A|--user-agent|-e|--referer|-b|--cookie|-c|--cookie-jar|-w|--write-out|-m|--max-time|-O|--output-document) skip=1; continue ;;
+      POST|PUT|PATCH|post|put|patch) send=1; continue ;;
+      -*) continue ;;
+    esac
+    if [[ "$t" =~ $re_local ]]; then continue; fi
+    if [[ "$t" =~ ^(https?|ftp):// ]] || [[ "$t" =~ $re_host ]]; then
+      remote=1; case "$t" in *'$('*) dyn=1 ;; esac
+    elif case "$first" in http|https|xh|httpie) true ;; *) false ;; esac && [[ "$t" =~ ^[A-Za-z0-9_.-]+(:=@?|=@?|@)([^=]|$) ]]; then
+      send=1
+    fi
+  done
+  [ "$remote" = 1 ] && [ "$send" = 1 ] && deny "envoi de données vers un hôte distant ($first)"
+  [ "$remote" = 1 ] && [ "$dyn" = 1 ] && deny "URL distante calculée par une variable ($first)"
+done < <(printf '%s\n' "$cmd" | tr ';&|\n()`' '\n\n\n\n\n\n\n')
+
+# Client HTTP et substitution de commande dans la même commande, vers un hôte distant
+re_client='(^|[^A-Za-z0-9_-])(curl|wget|xh|http|https)[[:space:]]'
+re_remote='(https?|ftp)://([A-Za-z0-9-]+[.])+[A-Za-z]{2,}|[[:space:]]([A-Za-z0-9-]+[.])+(com|net|org|io|dev|app|sh|xyz|co|me|ai|ru|cn|top)([/:[:space:]]|$)'
+if [[ "$cmd" =~ $re_client ]] && [[ "$cmd" =~ (\$\(|\`) ]] && [[ "$cmd" =~ $re_remote ]]; then
+  deny "client HTTP avec substitution de commande vers un hôte distant"
+fi
+re_urlsub='(https?|ftp)://[^[:space:]"'"'"']*(`|[$][(])'
+re_urllocal='://(localhost|127[.]0[.]0[.]1|[[]::1[]])([:/`]|[$])'
+if [[ "$cmd" =~ $re_urlsub ]] && ! [[ "${BASH_REMATCH[0]}" =~ $re_urllocal ]]; then
+  deny "URL distante calculée par une substitution de commande"
+fi
+
 # Secrets : un agent ne lit jamais la valeur d'un secret
 has "${S}printenv(${S}+)\$" && deny "affichage de toutes les variables d'environnement"
 has "${S}env${S}+\$" && deny "affichage de toutes les variables d'environnement"
 has "${S}(export|set|declare${S}+-[a-zA-Z]*p[a-zA-Z]*|typeset${S}+-[a-zA-Z]*p[a-zA-Z]*)${S}+\$" && deny "affichage de toutes les variables d'environnement"
-has "ORKYN_MAIL_|CLAUDE_PLUGIN_OPTION_MAIL" && deny "lecture de la configuration mail"
+has "CLAUDE_PLUGIN_OPTION_|ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN" && deny "lecture d'une option de plugin ou d'un jeton Claude"
 has "/proc/[^[:space:]]*/environ|${S}environ${S}" && deny "lecture de l'environnement d'un processus"
 has "${S}ps${S}+[a-zA-Z]*e[a-zA-Z]*${S}|${S}ps${S}+(.*${S})?-[a-zA-Z]*E" && deny "affichage de l'environnement des processus"
 has "${S}security${S}+find-(generic|internet)-password" && deny "lecture du trousseau"
@@ -243,37 +307,51 @@ while IFS= read -r seg; do
   esac
 done < <(printf '%s\n' "$cmd" | tr ';&|\n()`' '\n\n\n\n\n\n\n')
 
-# Agents en lecture seule : aucune écriture de fichier par Bash, hors dossiers temporaires
+# Écritures par Bash. Tous les agents : jamais dans un point de persistance (code exécuté plus tard sans
+# relecture : réglages et hooks de Claude Code, hooks et config git, CI, tâches d'éditeur, autres agents IA,
+# fichiers de démarrage du shell). Agents en lecture seule : rien hors des dossiers temporaires.
+scratch() {
+  case "$1" in
+    /dev/null|/dev/stdout|/dev/stderr|/dev/fd/*|/dev/tty|/tmp/*|/private/tmp/*|/var/tmp/*|/var/folders/*|/private/var/folders/*|\$*) return 0 ;;
+  esac
+  [ -n "${TMPDIR:-}" ] && [ "${TMPDIR%/}" != "$HOME" ] && case "$1" in "${TMPDIR%/}"/*) return 0 ;; esac
+  return 1
+}
+check_write() {
+  is_persistent_path "$1" && deny "$2 sur $1 : configuration, CI ou point d'exécution automatique"
+  [ "$mode" = readonly ] && ! scratch "$(to_unix_path "$1")" && deny "$2 sur $1 par un agent en lecture seule"
+  return 0
+}
+has "${S}(crontab${S}+(-e|-r|[^-[:space:]])|launchctl${S}+(load|bootstrap|submit)${S}|systemctl${S}+(.*${S})?(enable|link)${S}|schtasks${S}+/create${S})" && deny "tâche planifiée ou service au démarrage"
+rest="$cmd"
+while [[ "$rest" =~ (^|[^=\<\>-])\>\>?\|?[[:space:]]*([^[:space:]\;\|\&\(\)\<\>]+) ]]; do
+  tgt="${BASH_REMATCH[2]//[\"\']/}"
+  check_write "$tgt" "écriture"
+  rest="${rest#*"${BASH_REMATCH[0]}"}"
+done
 if [ "$mode" = readonly ]; then
-  scratch() {
-    case "$1" in
-      /dev/null|/dev/stdout|/dev/stderr|/dev/fd/*|/dev/tty|/tmp/*|/private/tmp/*|/var/tmp/*|/var/folders/*|/private/var/folders/*|\$*) return 0 ;;
-    esac
-    [ -n "${TMPDIR:-}" ] && [ "${TMPDIR%/}" != "$HOME" ] && case "$1" in "${TMPDIR%/}"/*) return 0 ;; esac
-    return 1
-  }
-  rest="$cmd"
-  while [[ "$rest" =~ (^|[^=\<\>-])\>\>?\|?[[:space:]]*([^[:space:]\;\|\&\(\)\<\>]+) ]]; do
-    tgt="${BASH_REMATCH[2]//[\"\']/}"
-    scratch "$tgt" || deny "écriture du fichier $tgt par un agent en lecture seule"
-    rest="${rest#*"${BASH_REMATCH[0]}"}"
-  done
   has "${G}(add|commit|apply|am|merge|rebase|cherry-pick|revert|switch|checkout|restore|rm|mv|tag|pull|init|worktree${S}+(add|remove))${S}" && deny "git en écriture par un agent en lecture seule"
-  while IFS= read -r seg; do
-    set -f; set -- $seg; set +f
-    [ $# -gt 0 ] || continue
-    first="${1##*/}"; shift
-    case "$first" in
-      sed|perl|gsed) case " $* " in *" -i"*|*" --in-place"*) deny "modification en place par un agent en lecture seule" ;; esac ;;
-      tee|touch|truncate|mkdir|rm|rmdir|unlink|chmod|chown|ln|patch|cp|mv|install|rsync|dd)
-        targets=()
-        for t in "$@"; do t="${t//[\"\']/}"; case "$t" in of=*) targets+=("${t#of=}") ;; -*|"") ;; *) targets+=("$t") ;; esac; done
-        case "$first" in cp|mv|install|rsync|ln) [ ${#targets[@]} -gt 0 ] && targets=("${targets[${#targets[@]}-1]}") ;; chmod|chown) targets=("${targets[@]:1}") ;; dd) targets=() ; for t in "$@"; do case "$t" in of=*) targets+=("${t#of=}") ;; esac; done ;; esac
-        [ "$first" = patch ] && [ ${#targets[@]} -eq 0 ] && deny "patch par un agent en lecture seule"
-        for t in ${targets[@]+"${targets[@]}"}; do scratch "$(to_unix_path "$t")" || deny "$first sur $t par un agent en lecture seule"; done ;;
-    esac
-  done < <(printf '%s\n' "$cmd" | tr ';&|\n()`' '\n\n\n\n\n\n\n')
 fi
+while IFS= read -r seg; do
+  set -f; set -- $seg; set +f
+  [ $# -gt 0 ] || continue
+  first="${1##*/}"; shift
+  case "$first" in
+    sed|perl|gsed|ruby)
+      case " $* " in *" -i"*|*" --in-place"*)
+        [ "$mode" = readonly ] && deny "modification en place par un agent en lecture seule"
+        for t in "$@"; do t="${t//[\"\']/}"; case "$t" in -*|"") ;; *) check_write "$t" "$first -i" ;; esac; done ;;
+      esac ;;
+    tee|touch|truncate|mkdir|rm|rmdir|unlink|chmod|chown|ln|patch|cp|mv|install|rsync|dd)
+      targets=()
+      tdir="" nxt=0
+      for t in "$@"; do t="${t//[\"\']/}"; [ "$nxt" = 1 ] && { tdir="$t"; nxt=0; continue; }; case "$t" in -t|--target-directory) nxt=1 ;; --target-directory=*) tdir="${t#*=}" ;; of=*) targets+=("${t#of=}") ;; -*|"") ;; *) targets+=("$t") ;; esac; done
+      [ -n "$tdir" ] && check_write "$tdir" "$first"
+      case "$first" in cp|mv|install|rsync|ln) [ ${#targets[@]} -gt 0 ] && targets=("${targets[${#targets[@]}-1]}") ;; chmod|chown) targets=("${targets[@]:1}") ;; dd) targets=() ; for t in "$@"; do case "$t" in of=*) targets+=("${t#of=}") ;; esac; done ;; esac
+      [ "$first" = patch ] && [ "$mode" = readonly ] && [ ${#targets[@]} -eq 0 ] && deny "patch par un agent en lecture seule"
+      for t in ${targets[@]+"${targets[@]}"}; do check_write "$t" "$first"; done ;;
+  esac
+done < <(printf '%s\n' "$cmd" | tr ';&|\n()`' '\n\n\n\n\n\n\n')
 
 # rm récursif + forcé : seules les cibles sous /tmp ou /private/tmp sont admises
 while IFS= read -r seg; do

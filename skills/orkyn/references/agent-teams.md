@@ -4,7 +4,7 @@ Les Agent Teams (expérimental) sont un mécanisme **différent** des sous-agent
 
 ## Dépendance aux hooks
 
-Les garde-fous ORKYN sont des hooks de plugin (`guard.sh`, qui appelle `memory-guard.sh`, `bash-guard.sh`, et `secret-guard.sh`) qui ne sont **pas garantis** pour les coéquipiers : sans eux, rien ne bloque techniquement une écriture ou une commande destructive. D'où :
+Les garde-fous Orkyn sont des hooks de plugin (`guard.sh`, qui appelle `memory-guard.sh`, `bash-guard.sh`, et `secret-guard.sh`) qui ne sont **pas garantis** pour les coéquipiers : sans eux, rien ne bloque techniquement une écriture ou une commande destructive. D'où :
 
 - Agent Teams seulement sur demande explicite de l'utilisateur. Chaque coéquipier est une instance complète qui charge CLAUDE.md, MCP et skills : la doc officielle des coûts indique environ 7 fois plus de tokens qu'une session normale.
 - rappelle aux coéquipiers en lecture seule qu'ils ne doivent rien modifier.

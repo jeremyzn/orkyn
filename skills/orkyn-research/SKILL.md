@@ -1,6 +1,6 @@
 ---
 name: orkyn-research
-description: Procédure ORKYN interne : recherche technique sur sources primaires avec niveau de certitude.
+description: Procédure Orkyn interne : recherche technique sur sources primaires avec niveau de certitude.
 user-invocable: false
 ---
 
