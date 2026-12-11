@@ -1,12 +1,12 @@
 {
   "name": "orkyn",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "types": "./types/index.d.ts",
   "description": "Équipe d’agents autonome pour Claude Code, une seule commande : code, débogage, audit de sécurité et veille, sobre en tokens, avec garde-fous.",
   "author": {
     "name": "jeremyzn"
   },
-  "license": "MIT",
+  "license": "Apache-2.0",
   "engines": {
     "claude-code": ">=2.1.323"
   },
