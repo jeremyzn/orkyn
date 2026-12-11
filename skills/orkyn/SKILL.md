@@ -33,7 +33,7 @@ Chaque token compte sur l'abonnement de l'utilisateur. Le bon résultat au moind
 - **Web borné.** Ne cherche pas ce que le projet, la mémoire ou le contexte disent déjà. Recherche standard d'abord, approfondie seulement si le résultat est maigre. Arrête dès que la question est tranchée.
 - **Pas de doublon.** Jamais deux agents sur la même recherche. QA et Reviewer ensemble seulement au niveau approfondi. Pas d'Agent Team sans demande explicite de l'utilisateur.
 - **Arrête quand c'est fait.** Pas d'amélioration non demandée, pas de vérification au-delà du niveau choisi, corvées limitées aux fichiers touchés.
-- **Budget.** Le tableau de bord Orkyn compte les tokens de la mission. Un message « [Budget Orkyn] » vient de lui : à 80 %, finis la tâche en cours sans nouveau chantier. À 100 %, conclus tout de suite, aucun nouvel agent (il sera refusé), le reste va dans « Actions restantes ».
+- **Tokens.** Le tableau de bord compte les tokens de la mission, sans limite par défaut : ne t'arrête jamais en route pour le budget. Un rappel « [Orkyn] » signale que la mission dépasse le double de sa taille habituelle : continue, mais ne lance un nouvel agent que s'il est indispensable. Si l'utilisateur a fixé une limite avec /orkyn-budget, un message « [Budget Orkyn] » vient d'elle : à 80 %, finis la tâche en cours sans nouveau chantier. À 100 %, conclus tout de suite, aucun nouvel agent (il sera refusé), le reste va dans « Actions restantes ».
 - **Écris court.** Annonces en une ligne, plan proportionné, rapport au format de la section 5 (court en léger). Ne recopie ni code ni logs dans tes messages : cite `fichier:ligne`.
 
 ## 1. Comprendre la demande
@@ -54,7 +54,7 @@ Une demande qui mélange plusieurs intentions devient une seule mission à plusi
 
 ## 2. Niveau, choisi automatiquement pour chaque mission
 
-Pas de mode à régler : tu choisis le niveau et tu peux le changer en route (risque révélé, bug profond). Annonce-le en une ligne qui commence exactement par « Niveau : léger », « Niveau : standard » ou « Niveau : approfondi », suivi de la raison : le tableau de bord lit cette ligne pour fixer le budget.
+Pas de mode à régler : tu choisis le niveau et tu peux le changer en route (risque révélé, bug profond). Annonce-le en une ligne qui commence exactement par « Niveau : léger », « Niveau : standard » ou « Niveau : approfondi », suivi de la raison : le tableau de bord lit cette ligne pour afficher la taille habituelle de la mission.
 
 - **léger** : question, modification locale évidente, 1 ou 2 fichiers, réversible, aucune inconnue externe.
 - **standard** : fonctionnalité ou bug sur plusieurs fichiers, une inconnue externe, risque de régression modéré.

@@ -176,7 +176,8 @@ json_strings() { _json strings "$@"; }
 #                                     Les clés publiques (.pub) restent lisibles.
 is_secret_path() {
   local p b
-  p=$(to_unix_path "$1" | tr '[:upper:]' '[:lower:]')
+  p=$(expand_home "$1")
+  p=$(to_unix_path "$p" | tr '[:upper:]' '[:lower:]')
   p="${p%/}"
   b="${p##*/}"
   case "$b" in *.pub) return 1 ;; esac
@@ -189,7 +190,7 @@ is_secret_path() {
     .npmrc|.yarnrc.yml|.pypirc|.netrc|_netrc|.git-credentials|.htpasswd) return 0 ;;
     credentials|credentials.json|client_secret*.json|service-account*.json|serviceaccount*.json) return 0 ;;
     secrets.json|secrets.yml|secrets.yaml|secrets.toml|.secrets|*.tfstate|*.tfstate.backup) return 0 ;;
-    .pgpass|.my.cnf|.s3cfg|.boto|*.kdbx|.terraformrc|credentials.tfrc.json|.vault-token|.vercel-token|auth.json) return 0 ;;
+    .pgpass|.my.cnf|.s3cfg|.boto|*.kdbx|.terraformrc|credentials.tfrc.json|.vault-token|.vercel-token|auth.json|.claude.json) return 0 ;;
     *.tfvars.example|*.tfvars.sample) return 1 ;;
     *.tfvars|*.auto.tfvars.json|.credentials.json|.bash_history|.zsh_history|.python_history|.node_repl_history|.psql_history|.mysql_history) return 0 ;;
   esac
@@ -203,23 +204,59 @@ is_secret_path() {
   return 1
 }
 
+# expand_home <chemin>               → remplace ~/, $HOME/ et ${HOME}/ en tête par le dossier personnel
+expand_home() {
+  local p="$1"
+  case "$p" in
+    "~") p="${HOME:-}" ;;
+    "~/"*) p="${HOME:-}/${p#\~/}" ;;
+    '$HOME'|'${HOME}') p="${HOME:-}" ;;
+    '$HOME/'*) p="${HOME:-}/${p#\$HOME/}" ;;
+    '${HOME}/'*) p="${HOME:-}/${p#\$\{HOME\}/}" ;;
+  esac
+  printf '%s' "$p"
+}
+
+# dir_secrets <dossier> <git|tout>    → liste les fichiers de secrets qu'une recherche récursive dans ce dossier
+#                                     lirait. git : fichiers suivis ou non ignorés (ripgrep, git grep, outil Grep).
+#                                     tout : tous les fichiers (grep -r ignore .gitignore). Sans dépôt git : tout.
+dir_secrets() {
+  local dir="$1" how="${2:-git}" list f
+  [ -d "$dir" ] || return 0
+  if [ "$how" = git ] && git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    list=$(git -C "$dir" ls-files -co --exclude-standard -- '*.env' '*.env.*' '.env' '*.pem' '*.key' '*.p12' '*.pfx' '*.jks' \
+      '*.keystore' '*id_rsa*' '*id_ed25519*' '*.npmrc' '*.netrc' '*credentials*' '*secrets.*' '*.tfstate' '*.tfvars' \
+      '*key.properties' '*.dev.vars' '*.envrc' 2>/dev/null | head -n 500)
+  else
+    list=$(find "$dir" -maxdepth 4 \( -name node_modules -o -name .git \) -prune -o -type f \( -name '.env*' -o -name '*.env' \
+      -o -name '*.pem' -o -name '*.key' -o -name '*.p12' -o -name '*.jks' -o -name '*.keystore' -o -name 'id_rsa*' \
+      -o -name 'credentials*' -o -name '*.tfvars' -o -name '.npmrc' -o -name 'key.properties' -o -name '.dev.vars' \) -print 2>/dev/null | head -n 500)
+  fi
+  while IFS= read -r f; do [ -n "$f" ] && is_secret_path "$f" && printf '%s\n' "$f"; done <<< "$list"
+  return 0
+}
+
 # has_invisible <texte>               → vrai si le texte contient des caractères Unicode invisibles ou trompeurs :
 #                                     contrôles bidirectionnels (U+202A à U+202E, U+2066 à U+2069, attaque Trojan
 #                                     Source), espace de largeur nulle U+200B, jointure de mots U+2060, caractères « tag » (U+E0000 à
 #                                     U+E007F) et sélecteurs de variante supplémentaires (U+E0100 à U+E01EF),
 #                                     utilisés pour cacher du code ou des consignes (GlassWorm, injection de prompt).
-#                                     Les jointures U+200C et U+200D (emoji, persan) restent permises.
+#                                     Aussi les sélecteurs de variante U+FE00 à U+FE0E et les remplissages Hangul
+#                                     (U+115F, U+1160, U+3164, U+FFA0), invisibles et admis dans les identifiants.
+#                                     Les jointures U+200C et U+200D et le sélecteur emoji U+FE0F restent permis.
 has_invisible() {
-  local re=$'\xe2\x80[\x8b\xaa-\xae]|\xe2\x81[\xa0\xa6-\xa9]|\xf3\xa0[\x80\x81\x84-\x87]'
+  local re=$'\xe2\x80[\x8b\xaa-\xae]|\xe2\x81[\xa0\xa6-\xa9]|\xf3\xa0[\x80\x81\x84-\x87]|\xef\xb8[\x80-\x8e]|\xe1\x85[\x9f\xa0]|\xe3\x85\xa4|\xef\xbe\xa0'
   printf '%s' "$1" | LC_ALL=C grep -qE "$re"
 }
 
 # is_persistent_path <chemin>         → vrai si écrire ce chemin installe du code exécuté plus tard sans relecture :
 #                                     réglages, hooks, agents, skills et commandes de Claude Code, .mcp.json, hooks,
 #                                     config et attributs git, CI, tâches et réglages d'éditeur, autres agents IA,
-#                                     devcontainer, .envrc, husky, démarrage du shell, LaunchAgents, systemd.
+#                                     devcontainer, .envrc, husky, démarrage du shell, LaunchAgents, systemd,
+#                                     fichiers d'instructions d'agents (CLAUDE.md, AGENTS.md, règles Cursor, Copilot,
+#                                     Cline, Roo, Kiro, Junie), sous-modules git, ~/.gitconfig et ~/.ssh.
 is_persistent_path() {
-  local p; p=$(to_unix_path "$1" | tr '[:upper:]' '[:lower:]')
+  local p; p=$(expand_home "$1"); p=$(to_unix_path "$p" | tr '[:upper:]' '[:lower:]')
   case "$p" in "~/"*|"~") p="$HOME/${p#\~/}" ;; /*) ;; *) p="/$p" ;; esac
   p=$(printf '%s' "$p" | sed -E 's#/+#/#g; s#/(\./)+#/#g; s#^\./##')
   p="${p%/}"; p="${p%/.}"
@@ -230,6 +267,9 @@ is_persistent_path() {
     */.github/workflows|*/.github/workflows/*|*/.gitlab-ci.yml|*/.vscode/tasks.json|*/.vscode/settings.json|\
     */.cursor|*/.cursor/*|*/.gemini|*/.gemini/*|*/.codex|*/.codex/*|*/.windsurf|*/.windsurf/*|*/.continue|*/.continue/*|\
     */.devcontainer|*/.devcontainer/*|*/.envrc|\
+    */claude.md|*/claude.local.md|*/agents.md|*/.claude/rules|*/.claude/rules/*|*/.cursorrules|*/.windsurfrules|*/.clinerules|*/.clinerules/*|\
+    */.github/copilot-instructions.md|*/.github/instructions/*|*/.roo|*/.roo/*|*/.kiro|*/.kiro/*|*/.junie|*/.junie/*|\
+    */.gitmodules|*/.git/modules/*/hooks|*/.git/modules/*/hooks/*|*/.git/modules/*/config|*/.gitconfig|*/.config/git/*|*/.ssh|*/.ssh/*|\
     */.bashrc|*/.bash_profile|*/.bash_login|*/.bash_logout|*/.zshrc|*/.zprofile|*/.zshenv|*/.zlogin|*/.zlogout|*/.profile|*/.inputrc|\
     */.config/fish/*|*/library/launchagents|*/library/launchagents/*|*/.config/systemd/*|*/.config/autostart/*) return 0 ;;
   esac

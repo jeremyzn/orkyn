@@ -15,7 +15,7 @@ Une seule commande : /orkyn suivi de ce que vous voulez, avec vos mots.
   /orkyn trouve les failles de mon projet       Audit de sécurité et corrections
   /orkyn veille                                 Failles, mises à jour, CI
   /orkyn:audit  /orkyn:revue                    À fond : plusieurs agents, chaque problème vérifié
-  /orkyn-panneau  /orkyn-budget 200k            Tableau de bord, budget de tokens par mission
+  /orkyn-panneau  /orkyn-budget 500k            Tableau de bord, limite de tokens facultative (off pour la retirer)
   /orkyn état                                   Équipe, mémoire, projet détecté
   /orkyn aide                                   Cette aide
 
@@ -26,7 +26,7 @@ Sécurité : passe automatique à chaque changement sensible, audit en six couch
 (secrets, dépendances, code, IA et MCP, persistance et CI, configuration)
 Garde-fous : ni secret lu, ni donnée envoyée dehors, ni hook ou CI modifiés par un assistant
 Niveau : léger, standard ou approfondi, choisi automatiquement pour chaque mission
-Sobriété : le moins d'agents et de tokens possible, budget par mission (léger 60 k, standard 300 k, approfondi 1 M)
+Sobriété : le moins d'agents et de tokens possible, compteur par mission, aucune limite sauf si vous en fixez une
 Automatique : carte du projet en cache, pas de fin sans vérification, CI surveillée, notification de fin
 Natif : /agents (gérer les agents) · /tasks (agents en cours) · /memory
 ```

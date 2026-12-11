@@ -65,6 +65,19 @@ for m in .claude/settings.json .claude/settings.local.json .mcp.json .claude/hoo
 done
 echo "- Exécution automatique et config d'agents du dépôt :${cfg:- aucune}"
 
+# Sandbox natif de Claude Code (isole Bash et PowerShell, pas Read ni Write) : présence de "sandbox": { "enabled": true }
+sb=""
+sbfiles=("$HOME/.claude/settings.json")
+[ "$at_home" = 1 ] || sbfiles+=("$proj/.claude/settings.json" "$proj/.claude/settings.local.json")
+for f in "${sbfiles[@]}"; do
+  [ -f "$f" ] || continue
+  if tr -d ' \t\r\n' < "$f" 2>/dev/null | grep -qE '"sandbox":\{([^{}]|\{[^{}]*\})*"enabled":true'; then
+    case "$f" in "$HOME"/.claude/*) sb="$sb utilisateur" ;; *settings.local.json) sb="$sb local" ;; *) sb="$sb projet" ;; esac
+  fi
+done
+if [ -n "$sb" ]; then echo "- Sandbox Claude Code : activé (réglages${sb})"
+else echo "- Sandbox Claude Code : non détecté. Les commandes des agents ne sont pas isolées : le signaler une fois dans le rapport d'une mission de sécurité, avec le modèle de réglages du README"; fi
+
 # Outils présents (aucune installation : un outil absent est signalé, pas installé)
 tools=""
 for t in node npm pnpm bun python3 uv go cargo java \

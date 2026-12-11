@@ -6,7 +6,8 @@ export type Mission = {
   prompt: string
   startedAt: number
   level: Niveau | null
-  budget: number
+  // Limite stricte choisie avec /orkyn-budget, null par défaut (aucune limite, simple compteur)
+  budget: number | null
   isWarned80: boolean
   isWarned100: boolean
 }
@@ -32,7 +33,7 @@ declare module 'claude-code' {
       mission: Shaped<Mission>
       usage: Shaped<Usage>
       pending: Shaped<Pending[]>
-      customBudget: number | null
+      limit: number | null
     }
   }
 }

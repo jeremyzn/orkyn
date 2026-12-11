@@ -17,17 +17,34 @@ refuse() {
   exit 2
 }
 
+# resolve_link <chemin> : suit un lien symbolique (dix niveaux au plus), sans readlink -f (absent de macOS ancien)
+resolve_link() {
+  local p="$1" t n=0
+  while [ -L "$p" ] && [ $n -lt 10 ]; do
+    t=$(readlink "$p") || break
+    case "$t" in /*) p="$t" ;; *) p="$(dirname "$p")/$t" ;; esac
+    n=$((n+1))
+  done
+  printf '%s' "$p"
+}
+
 for k in file_path path notebook_path; do
   p=$(json_str "$input" tool_input "$k") || exit 0
   [ -n "$p" ] || continue
   is_secret_path "$p" && refuse "$p"
+  u=$(to_unix_path "$p")
+  [ -L "$u" ] && is_secret_path "$(resolve_link "$u")" && refuse "$p" "C'est un lien vers un fichier de secrets."
 done
 
 tool=$(json_str "$input" tool_name 2>/dev/null)
 [ "$tool" = Grep ] || exit 0
 
-# Motif de fichiers : chaque alternative de {a,b} est testée comme un nom de fichier
+# Noms de fichiers de secrets usuels : un motif qui en attrape un oblige à vérifier le dossier
+SECRET_NAMES=".env .env.local .env.production .env.development id_rsa id_ed25519 .npmrc .netrc credentials credentials.json secrets.json x.pem x.key x.p12 x.jks x.keystore key.properties .dev.vars .envrc x.tfvars x.tfstate"
+
+# Motif de fichiers : chaque alternative de {a,b} est comparée aux noms de secrets usuels
 glob=$(json_str "$input" tool_input glob 2>/dev/null)
+globs=""
 if [ -n "$glob" ]; then
   set -f
   globs="$glob"
@@ -35,33 +52,33 @@ if [ -n "$glob" ]; then
     *\{*\}*) pre="${glob%%\{*}" rest="${glob#*\{}" alts="${rest%%\}*}" post="${rest#*\}}"
       globs=""; for a in $(printf '%s' "$alts" | tr ',' ' '); do globs="$globs $pre$a$post"; done ;;
   esac
+  hit=0
   for g in $globs; do
     g="${g##*/}"
-    case "$g" in .env*|*.env|*.env.*) case "$g" in *.example|*.sample|*.template|*.dist) ;; *) refuse "$glob" ;; esac ;; esac
     is_secret_path "${g//\*/x}" && refuse "$glob"
+    for nm in $SECRET_NAMES; do [[ "$nm" == $g ]] && hit=1; done
   done
-  exit 0
+  set +f
+  # Motif sans rapport avec un secret (*.ts, src/**/*.py) : rien à vérifier
+  [ "$hit" = 1 ] || exit 0
+else
+  ftype=$(json_str "$input" tool_input type 2>/dev/null)
+  [ -n "$ftype" ] && exit 0
 fi
-ftype=$(json_str "$input" tool_input type 2>/dev/null)
-[ -n "$ftype" ] && exit 0
 
-# Recherche sur un dossier sans filtre : refusée si elle peut lire un fichier de secrets
+# Recherche sans filtre, ou avec un motif qui peut attraper un secret : refusée si elle lirait un fichier de secrets
 dir=$(json_str "$input" tool_input path 2>/dev/null)
 [ -n "$dir" ] || dir=$(json_str "$input" cwd 2>/dev/null)
 [ -n "$dir" ] || dir="$PWD"
 dir=$(to_unix_path "$dir")
+[ -f "$dir" ] && { is_secret_path "$(resolve_link "$dir")" && refuse "$dir"; exit 0; }
 [ -d "$dir" ] || exit 0
-if git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  # Fichiers suivis ou non ignorés : ceux que Grep (ripgrep, qui respecte .gitignore) parcourt
-  list=$(git -C "$dir" ls-files -co --exclude-standard -- '*.env' '*.env.*' '*.pem' '*.key' '*.p12' '*.pfx' '*.jks' \
-    '*.keystore' '*id_rsa*' '*id_ed25519*' '*.npmrc' '*.netrc' '*credentials*' '*secrets.*' '*.tfstate' '*.tfvars' \
-    '*key.properties' '*.dev.vars' '*.envrc' 2>/dev/null | head -n 500)
-else
-  list=$(find "$dir" -maxdepth 4 \( -name node_modules -o -name .git \) -prune -o -type f \( -name '.env*' -o -name '*.env' \
-    -o -name '*.pem' -o -name '*.key' -o -name '*.p12' -o -name '*.jks' -o -name '*.keystore' -o -name 'id_rsa*' \
-    -o -name 'credentials*' -o -name '*.tfvars' -o -name '.npmrc' -o -name 'key.properties' \) -print 2>/dev/null | head -n 500)
-fi
 while IFS= read -r f; do
-  [ -n "$f" ] && is_secret_path "$f" && refuse "$f" "Cette recherche le parcourrait : ajoute un glob (par exemple *.ts) ou un type, ou cible un dossier sans secrets."
-done <<< "$list"
+  [ -n "$f" ] || continue
+  if [ -n "$globs" ]; then
+    m=0; set -f; for g in $globs; do [[ "${f##*/}" == ${g##*/} ]] && m=1; done; set +f
+    [ "$m" = 1 ] || continue
+  fi
+  refuse "$f" "Cette recherche le parcourrait : ajoute un glob (par exemple *.ts) ou un type, ou cible un dossier sans secrets."
+done < <(dir_secrets "$dir" git)
 exit 0

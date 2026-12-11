@@ -45,7 +45,7 @@ Rends uniquement des constats vérifiés dans le code (fichier et ligne ouverts)
 const ANGLES = [
   { key: 'secrets-deps', focus: 'Couches 1 et 2 : secrets (fichiers et historique git, lu sans exécuter le code du dépôt) puis dépendances et chaîne d’approvisionnement (OSV, MAL-, scripts d’installation, chargeurs obscurcis).' },
   { key: 'code', focus: 'Couche 3 : failles du code (OWASP Top 10 2025, ASVS 5, contrôle d’accès et BOLA, injections, authentification et JWT, SSRF, désérialisation).' },
-  { key: 'ia-persistance-config', focus: 'Couches 4, 5 et 6 : IA et MCP (OWASP LLM 2026 et Agentic), points de persistance (hooks, CI, config d’agents IA, Unicode invisible), puis configuration (Docker, IaC, en-têtes, cookies, CORS).' },
+  { key: 'ia-persistance-config', focus: 'Couches 4, 5 et 6 : IA et MCP (OWASP LLM 2026 et Agentic), points de persistance (hooks, CI, config d’agents IA, fichiers d’instructions des dossiers parents et des dépendances, Unicode invisible), puis configuration (Docker, IaC, en-têtes, cookies, CORS).' },
 ]
 
 const MAX_VERIF = 12

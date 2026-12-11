@@ -35,6 +35,10 @@ run edit "$(e s2 /p/src/e.ts)"; run bash "$(b s2 'ls tests/ && cat build.gradle 
 ok "$(blocks s2)" 1 "ls tests ou cat build ne comptent pas comme vérification"
 run edit "$(e s2 /p/src/f.ts)"; run bash "$(b s2 'cd app && CI=1 ./gradlew test')"
 ok "$(blocks s2)" 0 "gradlew test après cd compte comme vérification"
+run edit "$(e s2 /p/src/g.ts)"; run bash "$(b s2 'pytest --version && npm test --help')"
+ok "$(blocks s2)" 1 "--version ou --help ne comptent pas comme vérification"
+run bash "$(b s2 'pytest -q tests/')"
+ok "$(blocks s2)" 0 "pytest lancé ensuite compte"
 
 run start "$(p s4 '/orkyn:audit src')"; run edit "$(e s4 /p/a.go)"
 ok "$(blocks s4)" 1 "/orkyn:audit ouvre une mission"

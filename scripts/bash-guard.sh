@@ -41,7 +41,7 @@ cmd=$(printf '%s\n' "$cmd" | sed -E "s/(^|[[:space:]])(-m|--message)([[:space:]]
       print
       if (match($0, /<<-?[[:space:]]*["'"'"']?[A-Za-z_][A-Za-z0-9_]*/)) {
         t = substr($0, RSTART, RLENGTH); quoted = (t ~ /["'"'"']/); sub(/^<<-?[[:space:]]*["'"'"']?/, "", t)
-        if ($0 !~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k)?sh|eval|python[0-9.]*|node|bun|deno|ruby|perl|php|xargs|source)([[:space:]]|$)/ && $0 !~ /[^0-9&]>/) { tag = t; skip = 1; buf = "" }
+        if ($0 !~ /(^|[^A-Za-z0-9_.-])((ba|z|da|k)?sh|fish|eval|python[0-9.]*|node|bun|deno|ruby|perl|php|lua(jit)?|osascript|pwsh|powershell|awk|gawk|mawk|sqlite3|tclsh|expect|Rscript|swift|xargs|source)([[:space:]]|$)/ && $0 !~ /[^0-9&]>/) { tag = t; skip = 1; buf = "" }
       }
     }
     END { if (skip) flush() }')
@@ -49,6 +49,48 @@ cmd=$(printf '%s\n' "$cmd" | sed -E "s/(^|[[:space:]])(-m|--message)([[:space:]]
 deny() {
   echo "Orkyn : commande bloquée ($1). Action réservée au coordinateur après accord explicite de l'utilisateur." >&2
   exit 2
+}
+
+# Obscurcissement : une chaîne $'...' qui encode des caractères (\x67, \u0067, octal) cache un nom de commande.
+re_ansi='\$'"'"'[^'"'"']*\\([xuU]|[0-7])'
+[[ "$cmd" =~ $re_ansi ]] && deny "texte encodé \$'\\x..' dans la commande"
+# $IFS et ${IFS} valent une espace pour l'analyse (git$IFS push)
+cmd="${cmd//\$\{IFS\}/ }"; cmd="${cmd//\$IFS/ }"
+# Connexion réseau brute de bash
+[[ "$cmd" =~ /dev/(tcp|udp)/ ]] && deny "connexion réseau par /dev/tcp ou /dev/udp"
+
+# segs : un segment de commande par ligne (coupé sur ; & | ( ) ` et les retours à la ligne), chaque mot sans
+# guillemets ni antislashs, et sans les préfixes qui lancent la vraie commande : affectations VAR=x, env, timeout,
+# nice, nohup, time, command, exec, stdbuf, xargs, et sh -c (le texte de -c devient la commande analysée).
+segs() {
+  local seg w
+  printf '%s\n' "$cmd" | tr ';&|\n()`' '\n\n\n\n\n\n\n' | while IFS= read -r seg; do
+    set -f; set -- $seg; set +f
+    local out=()
+    for w in "$@"; do w="${w//[\"\'\\]/}"; [ -n "$w" ] && out+=("$w"); done
+    set -f; set -- ${out[@]+"${out[@]}"}; set +f
+    while [ $# -gt 0 ]; do
+      case "${1##*/}" in
+        env) shift
+          while [ $# -gt 0 ]; do case "$1" in -u|--unset|-C|--chdir) if [ $# -ge 2 ]; then shift 2; else set --; fi ;; -*|*=*) shift ;; *) break ;; esac; done ;;
+        timeout|gtimeout) shift
+          while [ $# -gt 0 ]; do case "$1" in -s|-k|--signal|--kill-after) if [ $# -ge 2 ]; then shift 2; else set --; fi ;; -*) shift ;; *) break ;; esac; done
+          [ $# -gt 0 ] && shift ;;
+        nice) shift
+          while [ $# -gt 0 ]; do case "$1" in -n|--adjustment) if [ $# -ge 2 ]; then shift 2; else set --; fi ;; -*) shift ;; *) break ;; esac; done ;;
+        xargs) shift
+          while [ $# -gt 0 ]; do case "$1" in -I|-n|-P|-L|-d|-E|-s|-a) if [ $# -ge 2 ]; then shift 2; else set --; fi ;; -*) shift ;; *) break ;; esac; done ;;
+        nohup|time|command|exec|builtin|stdbuf|caffeinate|unbuffer|chronic|doas)
+          shift; while [ $# -gt 0 ] && [ "${1#-}" != "$1" ]; do shift; done ;;
+        sh|bash|zsh|dash|ksh|fish)
+          if printf '%s\n' "$@" | grep -qE '^-[a-zA-Z]*c[a-zA-Z]*$'; then
+            while [ $# -gt 0 ]; do case "$1" in -[a-zA-Z]*) case "$1" in *c*) shift; break ;; esac; shift ;; *) shift ;; esac; done
+          else break; fi ;;
+        *) if [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then shift; else break; fi ;;
+      esac
+    done
+    printf '%s\n' "$*"
+  done
 }
 
 # Texte invisible ou bidirectionnel : commande différente de ce qu'elle paraît
@@ -68,14 +110,21 @@ if [[ "$cmd" =~ \|[[:space:]]*(sudo[[:space:]]+)?(env[[:space:]]+)?([^[:space:]|
   deny "contenu envoyé à un shell"
 fi
 # Commande obscurcie : eval ou sh -c sur un texte calculé ou décodé
-if [[ "$cmd" =~ (^|[^a-zA-Z0-9_-])(eval|(ba|z|da|k)?sh[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*-[a-zA-Z]*c)([[:space:]]|$) ]] \
-   && [[ "$cmd" =~ (\$\(|\`|base64|xxd|openssl[[:space:]]+(enc|base64)|\\x[0-9a-fA-F]|\$\{?[A-Za-z_]) ]]; then
-  deny "eval ou sh -c sur une commande calculée"
+# (sh -c 'echo $HOME' reste permis : seul un texte de -c qui commence par une variable est calculé)
+re_calc='(\$\(|`|base64|xxd|openssl[[:space:]]+(enc|base64)|\\x[0-9a-fA-F])'
+re_shc='(^|[^a-zA-Z0-9_-])(ba|z|da|k)?sh[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*-[a-zA-Z]*c([[:space:]]|$)'
+re_shvar='(^|[^a-zA-Z0-9_-])(ba|z|da|k)?sh[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*-[a-zA-Z]*c[[:space:]]+["'"'"']?\$\{?[A-Za-z_]'
+if [[ "$cmd" =~ (^|[^a-zA-Z0-9_-])eval([[:space:]]|$) ]] && { [[ "$cmd" =~ $re_calc ]] || [[ "$cmd" =~ \$\{?[A-Za-z_] ]]; }; then
+  deny "eval sur une commande calculée"
+fi
+if { [[ "$cmd" =~ $re_shc ]] && [[ "$cmd" =~ $re_calc ]]; } || [[ "$cmd" =~ $re_shvar ]]; then
+  deny "sh -c sur une commande calculée"
 fi
 
 # Séparateurs remplacés par des espaces, guillemets et antislashs retirés (git "push", git pu\sh),
 # chemins des binaires réduits à leur nom (/usr/bin/git → git), bornes espace pour les motifs
 n=" $(printf '%s' "$cmd" | sed -E "s/(git[[:space:]]+(-[^[:space:]]+[[:space:]]+)*)(-C|-c|--git-dir|--work-tree|--namespace)([[:space:]]+|=)\"[^\"]*\"/\1\3 X/g; s/(git[[:space:]]+(-[^[:space:]]+[[:space:]]+)*)(-C|-c|--git-dir|--work-tree|--namespace)([[:space:]]+|=)'[^']*'/\1\3 X/g" | tr '\n;&|()`' '       ' | tr -d "\"'\\\\") "
+n="$n $(segs | tr '\n' ' ') "
 n_full="$n"
 n=$(printf '%s' "$n" | sed -E 's#([[:space:]])[^[:space:]]*/([A-Za-z0-9._+-]+)#\1\2#g')
 S='[[:space:]]'
@@ -104,15 +153,18 @@ if has "${S}(python[0-9.]*|node|bun|deno|ruby|perl|php)${S}+(.*${S})?(-c|-e|-E|-
    && [[ "$n" =~ (git[^a-z]+push|publish|deploy|rm[^a-z]+-[a-z]*r|reset[^a-z]+--hard|--prod) ]]; then
   deny "commande interdite lancée depuis un interpréteur"
 fi
+has "${G}(ls-remote|fetch|clone|pull|archive|submodule|remote)${S}+(.*${S})?(--upload-pack|--receive-pack|--exec)(${S}|=)" && deny "git avec une commande distante personnalisée"
+has "(^|${S})(GIT_SSH|GIT_SSH_COMMAND|GIT_PROXY_COMMAND|GIT_ASKPASS|SSH_ASKPASS|GIT_EXEC_PATH|GIT_EXTERNAL_DIFF|GIT_CONFIG_PARAMETERS|GIT_CONFIG_COUNT|GIT_CONFIG_KEY_[0-9]+|GIT_CONFIG_VALUE_[0-9]+|GIT_CONFIG_GLOBAL|GIT_CONFIG_SYSTEM|GIT_TEMPLATE_DIR|GIT_EDITOR|GIT_SEQUENCE_EDITOR)=" && deny "variable GIT_* qui exécute une commande"
+has "${G}remote${S}+(add|set-url|rename)${S}" && deny "git remote add ou set-url (redirige un futur push)"
 has "${G}config${S}+(.*${S})?(--global|--system)${S}" && ! has "${G}config${S}+(.*${S})?(--get|--get-all|--list|-l)${S}" && deny "git config global"
 nl=$(printf '%s' "$n_full" | tr '[:upper:]' '[:lower:]')
 nl="${nl//core.pager=cat /}"; nl="${nl//core.pager=less /}"; nl="${nl//core.pager=more /}"   # pagers usuels permis
-re_gitcfg='(core\.(hookspath|sshcommand|fsmonitor|pager|editor|gitproxy|askpass)|alias\.|credential\.|include\.path|includeif\.|filter\.|diff\.[^[:space:]]+\.textconv|url\.|protocol\.[^[:space:]]*allow)'
-[[ "$nl" =~ ${G}config${S}+(.*${S})?$re_gitcfg ]] && deny "git config qui exécute du code ou détourne le dépôt"
+re_gitcfg='(core\.(hookspath|sshcommand|fsmonitor|pager|editor|gitproxy|askpass)|alias\.|credential\.|include\.path|includeif\.|filter\.|diff\.[^[:space:]]+\.textconv|url\.|remote\.|protocol\.[^[:space:]]*allow)'
+[[ "$nl" =~ ${G}config${S}+(.*${S})?$re_gitcfg ]] && ! [[ "$nl" =~ ${G}config${S}+(.*${S})?(--get|--get-all|--get-regexp|--list|-l)${S} ]] && deny "git config qui exécute du code ou détourne le dépôt"
 [[ "$nl" =~ ${S}git${S}+(.*${S})?-c${S}*$re_gitcfg ]] && deny "git -c qui exécute du code"
 has "${S}(npm|pnpm|yarn)${S}+(config${S}+(set|delete|edit)|set${S})" && deny "réglage global du gestionnaire de paquets"
 has "${S}gh${S}+pr${S}+(create|merge)${S}" && deny "gh pr create/merge"
-has "${S}gh${S}+release${S}" && deny "gh release"
+has "${S}gh${S}+release${S}" && ! has "${S}gh${S}+release${S}+(list|view|download)${S}" && deny "gh release"
 has "${S}gh${S}+repo${S}+(create|delete)${S}" && deny "gh repo create/delete"
 has "${S}(npm|pnpm|yarn|bun)${S}+([^[:space:]]+${S}+)*publish${S}" && deny "publication de package"
 has "${S}vercel${S}+(.*${S})?(deploy|--prod)${S}" && deny "déploiement vercel"
@@ -138,13 +190,16 @@ while IFS= read -r seg; do
   case "${1:-}" in env|project|projects|domains|dns|certs|alias|blob|flags|integration|teams|git)
     case "${2:-}" in ""|ls|list|pull|inspect|get|help) ;; *) deny "vercel $1 ${2:-}, effet distant" ;; esac ;;
   esac
-done < <(printf '%s\n' "$cmd" | tr ';&|\n()`' '\n\n\n\n\n\n\n')
+done < <(segs)
 has "${S}sudo${S}" && deny "sudo"
 
 # GitHub : tout ce qui est public ou agit sur le dépôt distant
 has "${S}gh${S}+(issue${S}+(create|comment|close|reopen|edit|delete|transfer)|pr${S}+(comment|review|close|reopen|edit|ready)|workflow${S}+(run|enable|disable)|secret${S}+(set|delete)|variable${S}+(set|delete)|run${S}+(rerun|cancel|delete)|gist${S}+(create|edit|delete)|label${S}+(create|edit|delete))${S}" && deny "gh, action publique ou distante"
 has "${S}gh${S}+api${S}+(.*${S})?(-X${S}*|--method${S}+|--method=)(POST|PUT|PATCH|DELETE|post|put|patch|delete)" && deny "gh api en écriture"
-has "${S}gh${S}+api${S}+(.*${S})?(-f|-F|--field|--raw-field|--input)${S}" && deny "gh api en écriture"
+if has "${S}gh${S}+api${S}+(.*${S})?(-f|-F|--field|--raw-field|--input)${S}"; then
+  # Requête GraphQL de lecture (-f query=... sans mutation) permise
+  if ! has "${S}gh${S}+api${S}+graphql${S}" || has "mutation" || has "${S}(-F|--input)${S}"; then deny "gh api en écriture"; fi
+fi
 
 # Mobile : stores, distribution aux testeurs, mises à jour OTA, services Apple et Google
 E_AS="${S}(npx${S}+|bunx${S}+|pnpm${S}+dlx${S}+)?eas(-cli)?(@[^[:space:]]*)?${S}+"
@@ -204,37 +259,101 @@ has "${S}(sdkmanager|xcodes${S}+install|rustup${S}+(update|toolchain${S}+install
 # Un client HTTP qui envoie un corps, un fichier ou une URL calculée ($VAR, $(...)) vers un autre hôte est refusé.
 # Les téléchargements simples (curl -sSL https://..., sans corps) restent permis.
 re_host='^([a-z][a-z0-9+.-]*://)?(([A-Za-z0-9-]+\.)+[A-Za-z]{2,}|[0-9]{1,3}(\.[0-9]{1,3}){3}|\[[0-9a-fA-F:]+\])(:[0-9]+)?([/?#].*)?$'
-re_local='^([a-z]+://)?(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)([:/?#]|$)'
+# Hôte local : l'hôte réel est ce qui suit le dernier @ de l'autorité (http://localhost:80@evil.com va vers evil.com)
+re_localhost='^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:([0-9]+|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?))?$'
+is_local_url() {
+  local a="${1#*://}"; a="${a%%[/?#]*}"
+  [[ "${a##*@}" =~ $re_localhost ]]
+}
 while IFS= read -r seg; do
   set -f; set -- $seg; set +f
+  [ $# -gt 0 ] || continue
   first="${1##*/}"
   case "$first" in
-    curl|wget|http|https|xh|httpie) ;;
-    nc|ncat|netcat|socat|telnet|scp|sftp|ftp) deny "$first, connexion réseau sortante" ;;
+    curl|wget|http|https|xh|httpie|curlie|aria2c) ;;
+    nc|ncat|netcat|socat|telnet|scp|sftp|ftp|tftp|lftp) deny "$first, connexion réseau sortante" ;;
+    ssh|mosh|autossh)
+      case " ${*:2} " in "  "|" -V "|" -v "|*" -G "*) continue ;; esac
+      deny "$first, connexion à un hôte distant" ;;
+    rsync)
+      for t in "${@:2}"; do
+        case "$t" in -*) ;; rsync://*|*::*) deny "rsync vers un hôte distant" ;; [A-Za-z]:*) ;; *:*) [[ "$t" =~ ^[^/]+: ]] && deny "rsync vers un hôte distant" ;; esac
+      done
+      continue ;;
     *) continue ;;
   esac
   shift
-  send=0 remote=0 dyn=0 skip=0
+  # send : des données partent (corps, fichier, formulaire, méthode d'écriture, en-tête calculé)
+  # remote : une cible n'est pas locale. dyn : une cible non locale est calculée ($VAR)
+  send=0 remote=0 dyn=0 skip=0 kind=""
   for t in "$@"; do
-    t="${t//[\"\']/}"
-    if [ "$skip" = 1 ]; then skip=0; case "$t" in *'$('*) dyn=1 ;; esac; continue; fi
-    case "$t" in
-      -d|--data|--data-*|-F|--form|--form-string|-T|--upload-file|--json|--post-data|--post-file|--body-data|--body-file) send=1 skip=1; continue ;;
-      -d?*|-T?*|--data=*|--data-*=*|-F?*|--header=*'$('*|--form=*|--json=*|--post-data=*|--post-file=*|--body-data=*|--body-file=*|--method=*|-XPOST|-XPUT|-XPATCH) send=1; continue ;;
-      -X|--request|-H|--header|-o|--output|-u|--user|-A|--user-agent|-e|--referer|-b|--cookie|-c|--cookie-jar|-w|--write-out|-m|--max-time|-O|--output-document) skip=1; continue ;;
-      POST|PUT|PATCH|post|put|patch) send=1; continue ;;
-      -*) continue ;;
-    esac
-    if [[ "$t" =~ $re_local ]]; then continue; fi
-    if [[ "$t" =~ ^(https?|ftp):// ]] || [[ "$t" =~ $re_host ]]; then
-      remote=1; case "$t" in *'$('*) dyn=1 ;; esac
-    elif case "$first" in http|https|xh|httpie) true ;; *) false ;; esac && [[ "$t" =~ ^[A-Za-z0-9_.-]+(:=@?|=@?|@)([^=]|$) ]]; then
+    if [ "$skip" = 1 ]; then
+      skip=0
+      case "$kind" in
+        method) case "$t" in POST|PUT|PATCH|DELETE|post|put|patch|delete) send=1 ;; esac; continue ;;
+        sent) case "$t" in *'$'*) send=1 ;; esac; continue ;;
+        url) ;;
+        *) continue ;;
+      esac
+    else
+      case "$t" in
+        --data*=*|--form*=*|--upload-file=*|--json=*|--post-data=*|--post-file=*|--body-data=*|--body-file=*|--method=*) send=1; continue ;;
+        --data*|--form*|--upload-file|--json|--post-data|--post-file|--body-data|--body-file) send=1 skip=1 kind=data; continue ;;
+        --request=*) case "${t#*=}" in POST|PUT|PATCH|DELETE|post|put|patch|delete) send=1 ;; esac; continue ;;
+        --header=*|--user=*|--cookie=*|--referer=*|--user-agent=*|--proxy-user=*) case "$t" in *'$'*) send=1 ;; esac; continue ;;
+        --request) skip=1 kind=method; continue ;;
+        --header|--user|--cookie|--referer|--user-agent|--proxy-user) skip=1 kind=sent; continue ;;
+        --proxy|--preproxy|--url) skip=1 kind=url; continue ;;
+        --output|--output-dir|--output-document|--directory-prefix|--cookie-jar|--write-out|--max-time|--connect-timeout|--retry|--config|--resolve|--cacert|--cert|--key|--trace|--trace-ascii|--stderr|--dump-header|--limit-rate|--range|--continue-at|--tries|--timeout|--wait) skip=1 kind=local; continue ;;
+        --*) continue ;;
+        -?*)
+          if [ "$first" = curl ]; then
+            # options courtes groupées de curl (-sd @f, -sSfLo out, -XPOST)
+            k=1
+            while [ $k -lt ${#t} ]; do
+              ch="${t:k:1}" rest="${t:k+1}"
+              case "$ch" in
+                d|F|T) send=1; [ -z "$rest" ] && { skip=1; kind=data; }; break ;;
+                X) if [ -z "$rest" ]; then skip=1 kind=method; else case "$rest" in POST|PUT|PATCH|DELETE|post|put|patch|delete) send=1 ;; esac; fi; break ;;
+                H|u|b|e|A|E|U) if [ -z "$rest" ]; then skip=1 kind=sent; else case "$rest" in *'$'*) send=1 ;; esac; fi; break ;;
+                x) [ -z "$rest" ] && { skip=1; kind=url; }; break ;;
+                o|c|w|m|K|r|C|y|Y|z|t|D|Q) [ -z "$rest" ] && { skip=1; kind=local; }; break ;;
+              esac
+              k=$((k+1))
+            done
+          else
+            case "$t" in
+              -d|-F|-T) send=1 skip=1 kind=data ;;
+              -X) skip=1 kind=method ;;
+              -XPOST|-XPUT|-XPATCH|-XDELETE) send=1 ;;
+              -H|-u|-b|-A|-e) skip=1 kind=sent ;;
+              -O|-P|-o|-a|-w|-t|-U|-Q|-l|-R|-D|-i) skip=1 kind=local ;;
+            esac
+          fi
+          continue ;;
+        POST|PUT|PATCH|DELETE|post|put|patch|delete) send=1; continue ;;
+      esac
+    fi
+    is_local_url "$t" && continue
+    case "$t" in *'$'*) remote=1 dyn=1; continue ;; esac
+    if [[ "$t" =~ ^[a-z][a-z0-9+.-]*:// ]] || [[ "$t" =~ $re_host ]]; then
+      remote=1
+    elif case "$first" in http|https|xh|httpie|curlie) true ;; *) false ;; esac && [[ "$t" =~ ^[A-Za-z0-9_.-]+(:=@?|=@?|@)([^=]|$) ]]; then
       send=1
     fi
   done
   [ "$remote" = 1 ] && [ "$send" = 1 ] && deny "envoi de données vers un hôte distant ($first)"
-  [ "$remote" = 1 ] && [ "$dyn" = 1 ] && deny "URL distante calculée par une variable ($first)"
-done < <(printf '%s\n' "$cmd" | tr ';&|\n()`' '\n\n\n\n\n\n\n')
+  [ "$dyn" = 1 ] && deny "URL distante calculée par une variable ($first)"
+done < <(segs)
+
+# Interpréteur avec du code visible (-c, -e, heredoc) qui ouvre une connexion réseau
+re_interp="${S}(python[0-9.]*|node|bun|deno|ruby|perl|php|osascript|pwsh|powershell)${S}"
+re_net='(urllib|requests[.]|http[.]client|httpx|aiohttp|socket|websocket|fetch[[:space:]]*[(]|https?[.](request|get)[(]|require[(].?(node:)?(net|http|https|dgram|tls)[^a-z]|from[[:space:]]+.?(node:)?(net|http|https|dgram)[^a-z]|XMLHttpRequest|LWP|IO::Socket|Net::|HTTP::Tiny|open-uri|fsockopen|curl_exec|file_get_contents[(].?https?|Invoke-WebRequest|Invoke-RestMethod|Net[.]WebClient|do[[:space:]]+shell[[:space:]]+script)'
+if has "$re_interp" && [[ "$cmd" =~ $re_net ]]; then
+  if has "${S}(python[0-9.]*|node|bun|deno|ruby|perl|php|osascript|pwsh|powershell)${S}+(.*${S})?(-c|-e|-E|--eval|-p|-r|-Command|-)${S}" || [[ "$cmd" =~ \<\< ]]; then
+    deny "code d'interpréteur qui ouvre une connexion réseau"
+  fi
+fi
 
 # Client HTTP et substitution de commande dans la même commande, vers un hôte distant
 re_client='(^|[^A-Za-z0-9_-])(curl|wget|xh|http|https)[[:space:]]'
@@ -284,20 +403,45 @@ while IFS= read -r seg; do
   set -f; set -- $seg; set +f
   [ $# -gt 0 ] || continue
   first="${1##*/}"; first=$(printf '%s' "$first" | tr '[:upper:]' '[:lower:]')
+  # Toute commande peut lire un fichier qu'elle nomme (rev, find -exec cat, git grep...). Seules ces commandes,
+  # qui ne montrent jamais le contenu, peuvent nommer un fichier de secrets.
   case "$first" in
-    cat|head|tail|less|more|bat|nl|strings|xxd|od|hexdump|base64|cp|mv|scp|rsync|source|.|grep|egrep|fgrep|rg|ag|awk|gawk|sed|cut|sort|uniq|tac|openssl|gpg|get-content|gc|type|select-string|jq|yq|git|dotenv|vim|vi|nano|code|open) ;;
-    diff|cmp|comm|paste|join|fold|tr|iconv|tar|zip|7z|gzip|zcat|bzip2|xz|curl|wget|nc|http|python|python3|node|bun|deno|ruby|perl|php|ln|install|dd) ;;
-    *) continue ;;
+    ls|stat|test|\[|wc|file|touch|rm|unlink|mkdir|chmod|chown|echo|printf|true|false|cd|pushd|popd|unset|which|du|df|basename|dirname|realpath|readlink|mktemp) continue ;;
+    find) case " $* " in *" -exec"*|*" -execdir"*|*" -ok"*|*" -fprint"*|*" -fls"*|*" -printf"*) ;; *) continue ;; esac ;;
+    git) case " $* " in *" check-ignore "*|*" ls-files "*|*" status "*|*" add "*|*" rm "*|*" mv "*|*" check-attr "*) continue ;; esac ;;
   esac
-  if [ "$first" = git ]; then case " $* " in *" show "*|*" cat-file "*|*" log "*|*" diff "*) ;; *) continue ;; esac; fi
   shift
   # cp et mv : seule la source est lue (cp .env.example .env reste permis)
   case "$first" in cp|mv) [ $# -gt 1 ] && set -- "${@:1:$(($# - 1))}" ;; esac
+  # grep et voisins : le premier argument est le motif (grep -rn "process.env" src), sauf avec -e ou -f
+  pat=0 rec=0 dirs=()
+  case "$first" in grep|egrep|fgrep|rg|ag|ack|zgrep) pat=1 ;; git) [ "${1:-}" = grep ] && { pat=1; shift; } ;; esac
+  case "$first" in rg|ag|ack) rec=1 ;; git) [ "$pat" = 1 ] && rec=1 ;; esac
+  for t in "$@"; do case "$t" in -e|--regexp|--regexp=*|-f|--file|--file=*|-e?*) pat=0 ;; --recursive|--dereference-recursive) rec=1 ;; --*) ;; -*[rR]*) rec=1 ;; esac; done
+  optval=0
   for t in "$@"; do
     t="${t//[\"\']/}"
-    case "$t" in -*=*) t="${t#*=}" ;; -*|"") continue ;; esac
+    if [ "$optval" = 1 ]; then optval=0; continue; fi
+    case "$t" in
+      --exclude=*|--exclude-dir=*|--include=*|--glob=*|--iglob=*|--type=*|--type-not=*) continue ;;
+      -g|--glob|--iglob|-t|--type|-T|--type-not|--exclude|--include) optval=1; continue ;;
+      -*=*) t="${t#*=}" ;; -*|"") continue ;;
+    esac
+    if [ "$pat" = 1 ]; then pat=0; continue; fi
     secret_token "$t" && deny "lecture du fichier de secrets $t"
+    dirs+=("$t")
   done
+  # Recherche récursive : refusée si elle lirait un fichier de secrets du dossier, sauf exclusion explicite
+  if [ "$rec" = 1 ] && ! [[ " $* " =~ (--exclude|--glob|-g[[:space:]]|--include|-t[[:space:]]|--type|--iglob) ]]; then
+    [ ${#dirs[@]} -gt 0 ] || dirs=(.)
+    for d in "${dirs[@]}"; do
+      case "$d" in /*) ;; *) d="${cwd:-.}/$d" ;; esac
+      [ -d "$d" ] || continue
+      how=git; case "$first" in grep|egrep|fgrep|zgrep) how=tout ;; esac
+      f=$(dir_secrets "$d" "$how" | head -n 1)
+      [ -n "$f" ] && deny "recherche récursive qui lirait le fichier de secrets $f (ajoute --exclude, -g ou un type)"
+    done
+  fi
   # Code en ligne d'un interpréteur qui ouvre un fichier .env ou une clé
   case "$first" in
     python|python3|node|bun|deno|ruby|perl|php)
@@ -305,7 +449,7 @@ while IFS= read -r seg; do
         && ! [[ "${BASH_REMATCH[2]}" =~ \.(example|sample|template|dist)$ ]] \
         && deny "lecture du fichier de secrets ${BASH_REMATCH[2]} par un interpréteur" ;;
   esac
-done < <(printf '%s\n' "$cmd" | tr ';&|\n()`' '\n\n\n\n\n\n\n')
+done < <(segs)
 
 # Écritures par Bash. Tous les agents : jamais dans un point de persistance (code exécuté plus tard sans
 # relecture : réglages et hooks de Claude Code, hooks et config git, CI, tâches d'éditeur, autres agents IA,
@@ -317,16 +461,48 @@ scratch() {
   [ -n "${TMPDIR:-}" ] && [ "${TMPDIR%/}" != "$HOME" ] && case "$1" in "${TMPDIR%/}"/*) return 0 ;; esac
   return 1
 }
-check_write() {
+# check_dir <dossier> <action> : un dossier de sortie qui est, ou contient, un point de persistance
+check_dir() {
+  local d="${1%/}" lb
+  check_write "$d" "$2"
+  for f in settings.json hooks/x workflows/x config x/settings.json; do check_write "$d/$f" "$2"; done
+  lb=$(printf '%s' "${d##*/}" | tr '[:upper:]' '[:lower:]')
+  case "$lb" in .claude|.git|.github|.vscode|.husky|.githooks|.devcontainer|.cursor|.gemini|.codex|.ssh|"~"|'$home') deny "$2 dans $d : dossier de configuration ou d'exécution automatique" ;; esac
+  case "$d" in "~"|"$HOME"|'$HOME'|'${HOME}') deny "$2 dans le dossier personnel" ;; esac
+  return 0
+}
+check_one() {
   is_persistent_path "$1" && deny "$2 sur $1 : configuration, CI ou point d'exécution automatique"
   [ "$mode" = readonly ] && ! scratch "$(to_unix_path "$1")" && deny "$2 sur $1 par un agent en lecture seule"
   return 0
 }
-has "${S}(crontab${S}+(-e|-r|[^-[:space:]])|launchctl${S}+(load|bootstrap|submit)${S}|systemctl${S}+(.*${S})?(enable|link)${S}|schtasks${S}+/create${S})" && deny "tâche planifiée ou service au démarrage"
-rest="$cmd"
-while [[ "$rest" =~ (^|[^=\<\>-])\>\>?\|?[[:space:]]*([^[:space:]\;\|\&\(\)\<\>]+) ]]; do
-  tgt="${BASH_REMATCH[2]//[\"\']/}"
-  check_write "$tgt" "écriture"
+# Dossiers où la commande se déplace (cd .claude && echo x > settings.json)
+cdirs=()
+while IFS= read -r seg; do
+  set -f; set -- $seg; set +f
+  case "${1:-}" in cd|pushd) [ -n "${2:-}" ] && [ "${2:-}" != - ] && cdirs+=("$2") ;; esac
+done < <(segs)
+# check_write <cible> <action> : la cible telle quelle, depuis chaque dossier du cd, et ce qu'un motif désigne
+check_write() {
+  local p="${1//\\/}" d g m lp
+  p="${p//[\"\']/}"
+  [ -n "$p" ] || return 0
+  check_one "$p" "$2"
+  case "$p" in /*|"~"*|\$*) ;; *) for d in ${cdirs[@]+"${cdirs[@]}"}; do check_one "$d/$p" "$2"; done ;; esac
+  case "$p" in
+    *[*?[]*)
+      case "$p" in /*) g="$p" ;; *) g="${cwd:-.}/$p" ;; esac
+      while IFS= read -r m; do [ -n "$m" ] && check_one "$m" "$2"; done < <(compgen -G "$g" 2>/dev/null | head -n 200)
+      lp=$(printf '%s' "$p" | tr '[:upper:]' '[:lower:]')
+      [[ "$lp" =~ (claud|\.git|github|mcp|vscode|husky|cursor|bashrc|zshrc|profile|settings|hooks|workflows|ssh) ]] && deny "$2 sur $p : motif qui peut désigner un point de persistance" ;;
+  esac
+  return 0
+}
+has "${S}(crontab${S}+(-e|-r|-${S}|[^-[:space:]])|launchctl${S}+(load|bootstrap|submit)${S}|systemctl${S}+(.*${S})?(enable|link)${S}|schtasks${S}+/create${S})" && deny "tâche planifiée ou service au démarrage"
+rest="${cmd//\\/}"
+while [[ "$rest" =~ (^|[^=\<\>-])\>\>?[\|\&]?[[:space:]]*([^[:space:]\;\|\&\(\)\<\>]+) ]]; do
+  tgt="${BASH_REMATCH[2]//[\"\']/}"; tgt="${tgt%%[\}\)]*}"
+  case "$tgt" in ""|-|[0-9]|[0-9][0-9]) ;; *) check_write "$tgt" "écriture" ;; esac
   rest="${rest#*"${BASH_REMATCH[0]}"}"
 done
 if [ "$mode" = readonly ]; then
@@ -338,10 +514,28 @@ while IFS= read -r seg; do
   first="${1##*/}"; shift
   case "$first" in
     sed|perl|gsed|ruby)
-      case " $* " in *" -i"*|*" --in-place"*)
+      inpl=0
+      for t in "$@"; do case "$t" in --in-place*) inpl=1 ;; --*) ;; -*) [[ "$t" =~ ^-[aelnpsEwrsuz0]*i ]] && inpl=1 ;; esac; done
+      if [ "$inpl" = 1 ]; then
         [ "$mode" = readonly ] && deny "modification en place par un agent en lecture seule"
-        for t in "$@"; do t="${t//[\"\']/}"; case "$t" in -*|"") ;; *) check_write "$t" "$first -i" ;; esac; done ;;
-      esac ;;
+        for t in "$@"; do case "$t" in -*|"") ;; *) check_write "$t" "$first -i" ;; esac; done
+      fi ;;
+    curl|wget|aria2c|tar|bsdtar|gtar|unzip|7z|7za|git)
+      # Fichier ou dossier de sortie : -o, -O, -P, --output, --output-dir, --directory-prefix, -C, --directory, -d
+      nxt=0 prev=""
+      for t in "$@"; do
+        if [ "$nxt" = 1 ]; then nxt=0; case "$first:$prev" in *:-o|*:-O|*:--output|*:--output-document) check_write "$t" "$first (sortie)" ;; *) check_dir "$t" "$first (sortie)" ;; esac; continue; fi
+        prev="$t"
+        case "$first:$t" in
+          curl:--output|curl:--output-dir|wget:--output-document|wget:--directory-prefix|aria2c:--dir|*:--output|*:--directory) nxt=1 ;;
+          *:--output=*|*:--output-document=*) check_write "${t#*=}" "$first (sortie)" ;;
+          curl:-*o|curl:-*O) [ "${t#--}" = "$t" ] && [ "${t%o}" != "$t" ] && nxt=1 ;;
+          wget:-O|wget:-P|wget:-o|tar:-C|bsdtar:-C|gtar:-C|unzip:-d|git:-o|aria2c:-d) nxt=1 ;;
+          tar:-C?*|bsdtar:-C?*|gtar:-C?*) check_dir "${t#-C}" "$first (sortie)" ;;
+          7z:-o?*|7za:-o?*) check_dir "${t#-o}" "$first (sortie)" ;;
+          *:--output-dir=*|*:--directory-prefix=*|*:--directory=*|aria2c:--dir=*) check_dir "${t#*=}" "$first (sortie)" ;;
+        esac
+      done ;;
     tee|touch|truncate|mkdir|rm|rmdir|unlink|chmod|chown|ln|patch|cp|mv|install|rsync|dd)
       targets=()
       tdir="" nxt=0
@@ -351,7 +545,7 @@ while IFS= read -r seg; do
       [ "$first" = patch ] && [ "$mode" = readonly ] && [ ${#targets[@]} -eq 0 ] && deny "patch par un agent en lecture seule"
       for t in ${targets[@]+"${targets[@]}"}; do check_write "$t" "$first"; done ;;
   esac
-done < <(printf '%s\n' "$cmd" | tr ';&|\n()`' '\n\n\n\n\n\n\n')
+done < <(segs)
 
 # rm récursif + forcé : seules les cibles sous /tmp ou /private/tmp sont admises
 while IFS= read -r seg; do
@@ -365,9 +559,9 @@ while IFS= read -r seg; do
       --force) frc=1 ;;
       --*) ;;
       -*) case "$t" in *[rR]*) rec=1;; esac; case "$t" in *f*) frc=1;; esac ;;
-      *) t=$(to_unix_path "$t")
+      *) t=$(to_unix_path "$t"); [ "$t" = / ] || t="${t%/}"
          case "$t" in
-           *..*|*[*?[]*|\$*) unsafe=1 ;;
+           *..*|*[*?[]*|*'$'*) unsafe=1 ;;
            /tmp/*|/var/tmp/*|/private/tmp/*|/private/var/tmp/*) ;;
            "${TMPDIR%/}"/*) [ -n "${TMPDIR:-}" ] && [ "${TMPDIR%/}" != "$HOME" ] || unsafe=1 ;;
            /*|~*) unsafe=1 ;;
@@ -380,7 +574,11 @@ while IFS= read -r seg; do
     esac
   done
   [ "$rec" = 1 ] && [ "$frc" = 1 ] && [ "$unsafe" = 1 ] && deny "rm -rf hors /tmp"
-done < <(printf '%s\n' "$cmd" | tr ';&|\n()`' '\n\n\n\n\n\n\n')
+done < <(segs)
+
+# rm récursif dont la cible vient d'une substitution (rm -rf `pwd`, rm -rf $(…))
+re_rmsub='(^|[^A-Za-z0-9_-])rm[[:space:]]+(-[^[:space:]]+[[:space:]]+)*-[a-zA-Z]*[rR][^;|&]*(`|[$][(])'
+[[ "$cmd" =~ $re_rmsub ]] && deny "rm récursif sur une cible calculée"
 
 # PowerShell (Windows) : Remove-Item récursif et forcé, hors dossier temporaire
 lc=$(printf '%s' "$cmd" | tr '[:upper:]' '[:lower:]')

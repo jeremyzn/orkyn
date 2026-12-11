@@ -1,5 +1,8 @@
 // Orkyn : tableau de bord et budget de tokens par mission (mod Claude Code).
-// Ne coûte aucun token au modèle, sauf les deux rappels de budget (80 % et 100 %).
+// Ne coûte aucun token au modèle, sauf de rares rappels.
+// Par défaut, aucune limite : le panneau compte les tokens, et un seul rappel non bloquant part quand une mission
+// dépasse le double de la taille habituelle de son niveau. Les vraies limites sont celles de l'abonnement (/usage).
+// Une limite stricte (rappel à 80 %, arrêt et refus de nouveaux agents à 100 %) se choisit avec /orkyn-budget.
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
@@ -8,14 +11,13 @@ import type { AgentUsage, Mission, Niveau, Pending, Usage } from '../types'
 const PANE = 'orkyn'
 const TITLE = 'Orkyn'
 
-// Budget en tokens nouveaux (entrée hors cache, écriture de cache, sortie) par niveau.
-// Les lectures de cache sont affichées à part : elles coûtent environ dix fois moins.
-const BUDGETS: Record<Niveau, number> = {
+// Taille habituelle d'une mission en tokens nouveaux (entrée hors cache, écriture de cache, sortie) par niveau.
+// Simple repère, jamais une limite. Les lectures de cache sont affichées à part : elles coûtent environ dix fois moins.
+export const REPERES: Record<Niveau, number> = {
   léger: 60_000,
   standard: 300_000,
   approfondi: 1_000_000,
 }
-const DEFAULT_BUDGET = BUDGETS.standard
 
 const IDLE: Mission = {
   isActive: false,
@@ -23,14 +25,14 @@ const IDLE: Mission = {
   prompt: '',
   startedAt: 0,
   level: null,
-  budget: DEFAULT_BUDGET,
+  budget: null,
   isWarned80: false,
   isWarned100: false,
 }
 const EMPTY: Usage = { mainFresh: 0, mainCached: 0, agents: {} }
 
 const mission = atom({ plugin: 'orkyn', key: 'mission' } as const, IDLE, {
-  shape: 'mission-1',
+  shape: 'mission-2',
 })
 const usage = atom({ plugin: 'orkyn', key: 'usage' } as const, EMPTY, {
   shape: 'usage-1',
@@ -38,10 +40,8 @@ const usage = atom({ plugin: 'orkyn', key: 'usage' } as const, EMPTY, {
 const pending = atom({ plugin: 'orkyn', key: 'pending' } as const, [] as Pending[], {
   shape: 'pending-1',
 })
-const customBudget = atom(
-  { plugin: 'orkyn', key: 'customBudget' } as const,
-  null as number | null,
-)
+// Limite stricte choisie avec /orkyn-budget (clé neuve en 2.1.0 : l'ancien budget automatique n'est pas repris)
+const customBudget = atom({ plugin: 'orkyn', key: 'limit' } as const, null as number | null)
 
 // /orkyn, /orkyn:orkyn, et les workflows à fond /orkyn:audit et /orkyn:revue
 const ORKYN_PROMPT = /^\s*\/orkyn(?::(orkyn|audit|revue))?(?=\s|$)/
@@ -55,8 +55,10 @@ export const isDeepWorkflow = (text: string): boolean => {
 }
 
 // « Niveau : approfondi », « niveau **standard** », « (niveau léger) »
+// Une énumération (« Niveau : léger, standard ou approfondi », texte de l'aide) n'est pas une annonce.
+const LEVEL = /niveau[\s:*_]*(léger|standard|approfondi)(?![\s*_]*(?:,|\/|ou\s)[\s*_]*(?:léger|standard|approfondi))/i
 export const detectLevel = (text: string): Niveau | null => {
-  const m = /niveau[\s:*_]*(léger|standard|approfondi)/i.exec(text)
+  const m = LEVEL.exec(text)
   return m && m[1] ? (m[1].toLowerCase() as Niveau) : null
 }
 
@@ -65,8 +67,12 @@ export const parsePending = (text: string): Pending[] => {
   if (at < 0) return []
   const items: Pending[] = []
   for (const line of text.slice(at).split('\n')) {
-    const m = /^\s*(\d+)\.\s+(.+?)\s*(?::|→|$)/.exec(line)
-    if (m && m[1] && m[2]) items.push({ number: m[1], label: m[2].replace(/[*`]/g, '').slice(0, 70) })
+    // Ligne entière, commande comprise : le bouton « ok N » approuve exactement ce qui est affiché.
+    const m = /^\s*(\d+)\.\s+(.+?)\s*$/.exec(line)
+    if (m && m[1] && m[2]) {
+      const label = m[2].replace(/[*`]/g, '')
+      items.push({ number: m[1], label: label.length > 160 ? `${label.slice(0, 159)}…` : label })
+    }
   }
   return items.slice(0, 9)
 }
@@ -76,6 +82,34 @@ export const totalFresh = (u: Usage): number =>
 
 export const fmt = (n: number): string =>
   n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} M` : n >= 1000 ? `${Math.round(n / 1000)} k` : `${n}`
+
+export type Notice = { kind: 'repere' | '80' | '100'; text: string }
+
+// Rappel à envoyer après une étape, ou null. Sans limite : un seul rappel, au double du repère du niveau.
+export const budgetNotice = (used: number, ms: Mission): Notice | null => {
+  if (ms.budget === null) {
+    if (!ms.level || ms.isWarned80) return null
+    const repere = REPERES[ms.level]
+    if (used < repere * 2) return null
+    return {
+      kind: 'repere',
+      text: `[Orkyn] La mission a consommé ${fmt(used)} tokens, plus du double d'une mission ${ms.level} habituelle (${fmt(repere)}). Aucune limite n'est active : continue, mais vérifie que chaque nouvel agent est vraiment utile.`,
+    }
+  }
+  if (used >= ms.budget && !ms.isWarned100) {
+    return {
+      kind: '100',
+      text: `[Budget Orkyn] Limite choisie par l'utilisateur atteinte : ${fmt(used)} tokens sur ${fmt(ms.budget)}. Conclus maintenant : termine la modification en cours, lance la vérification ciblée et rends le rapport. Plus aucun nouvel agent (refusé). Mets ce qui reste dans « Actions restantes ».`,
+    }
+  }
+  if (used >= ms.budget * 0.8 && !ms.isWarned80) {
+    return {
+      kind: '80',
+      text: `[Budget Orkyn] 80 % de la limite choisie par l'utilisateur : ${fmt(used)} tokens sur ${fmt(ms.budget)}. Finis la tâche en cours sans ouvrir de nouveau chantier, et prépare le rapport.`,
+    }
+  }
+  return null
+}
 
 const bar = (ratio: number, width: number): string => {
   const full = Math.max(0, Math.min(width, Math.round(ratio * width)))
@@ -90,7 +124,7 @@ export const register: Register = on => {
     })
     await $.command.register({
       name: 'orkyn-budget',
-      description: 'Orkyn : fixe le budget de tokens des missions (nombre, ou auto)',
+      description: 'Orkyn : limite stricte de tokens par mission (200k, 1m), ou off pour aucune limite',
     })
     return next(e)
   })
@@ -102,16 +136,18 @@ export const register: Register = on => {
 
   on('command.run', { command: 'orkyn-budget' }, async ($, e) => {
     const arg = (e.args ?? '').trim().toLowerCase().replace(/[\s_.]/g, '')
-    if (arg === '' || arg === 'auto') {
+    if (arg === '' || arg === 'auto' || arg === 'off' || arg === 'aucun' || arg === 'non') {
       await update($, customBudget, () => null)
-      return { text: 'Budget Orkyn automatique : léger 60 k, standard 300 k, approfondi 1 M tokens.' }
+      await update($, mission, ms => ({ ...ms, budget: null, isWarned80: false, isWarned100: false }))
+      return { text: 'Orkyn : aucune limite de tokens. Le panneau continue de compter, vos limites Claude restent visibles avec /usage.' }
     }
     const m = /^(\d+)(k|m)?$/.exec(arg)
-    if (!m) return { text: 'Usage : /orkyn-budget 200k, /orkyn-budget 1m ou /orkyn-budget auto' }
+    if (!m) return { text: 'Usage : /orkyn-budget 200k, /orkyn-budget 1m ou /orkyn-budget off' }
     const n = Number(m[1]) * (m[2] === 'm' ? 1_000_000 : m[2] === 'k' ? 1000 : 1)
     await update($, customBudget, () => n)
-    await update($, mission, ms => ({ ...ms, budget: n }))
-    return { text: `Budget Orkyn fixé à ${fmt(n)} tokens par mission.` }
+    // Une nouvelle limite rouvre la mission en cours : les rappels repartent de zéro.
+    await update($, mission, ms => ({ ...ms, budget: n, isWarned80: false, isWarned100: false }))
+    return { text: `Orkyn : limite stricte de ${fmt(n)} tokens par mission.` }
   })
 
   // Nouvelle mission : chaque /orkyn remet les compteurs à zéro et ouvre le panneau.
@@ -126,8 +162,8 @@ export const register: Register = on => {
         isRunning: true,
         prompt: e.text.replace(ORKYN_PROMPT, '').trim().slice(0, 80) || e.text.trim().slice(0, 80),
         startedAt,
-        level: deep ? 'approfondi' : null,
-        budget: custom ?? (deep ? BUDGETS.approfondi : DEFAULT_BUDGET),
+        level: deep ? ('approfondi' as const) : null,
+        budget: custom,
       }))
       await update($, usage, () => EMPTY)
       await update($, pending, () => [])
@@ -138,9 +174,9 @@ export const register: Register = on => {
 
   on('agent.spawn', async ($, e, next) => {
     const ms = await read($, mission)
-    if (ms.isActive && ms.isWarned100) {
+    if (ms.isActive && ms.budget !== null && ms.isWarned100) {
       return {
-        deny: `Budget Orkyn atteint (${fmt(ms.budget)} tokens) : aucun nouvel agent. Conclus avec ce que tu as, ou l'utilisateur relève le budget avec /orkyn-budget.`,
+        deny: `Limite Orkyn atteinte (${fmt(ms.budget)} tokens) : aucun nouvel agent. Conclus avec ce que tu as, ou l'utilisateur relève ou retire la limite avec /orkyn-budget.`,
       }
     }
     const r = await next(e)
@@ -168,38 +204,18 @@ export const register: Register = on => {
       return { ...cur, agents: { ...cur.agents, [agentId]: { ...a, fresh: a.fresh + fresh, cached: a.cached + cached } } }
     })
 
-    let budget = ms.budget
     if (!agentId && ms.level === null && r.answer) {
       const level = detectLevel(r.answer)
-      if (level) {
-        budget = (await read($, customBudget)) ?? BUDGETS[level]
-        await update($, mission, cur => ({ ...cur, level, budget }))
-      }
+      if (level) await update($, mission, cur => ({ ...cur, level }))
     }
 
-    const used = totalFresh(u)
     const now = await read($, mission)
-    if (used >= budget && !now.isWarned100) {
-      await update($, mission, cur => ({ ...cur, isWarned80: true, isWarned100: true }))
-      $.ui.toast(`Orkyn : budget atteint (${fmt(used)} sur ${fmt(budget)} tokens)`)
+    const notice = budgetNotice(totalFresh(u), now)
+    if (notice) {
+      await update($, mission, cur => ({ ...cur, isWarned80: true, isWarned100: cur.isWarned100 || notice.kind === '100' }))
+      $.ui.toast(notice.kind === 'repere' ? `Orkyn : mission plus longue que d'habitude (${fmt(totalFresh(u))} tokens)` : `Orkyn : ${notice.kind} % de la limite (${fmt(totalFresh(u))} tokens)`)
       await $.session
-        .append({
-          message: {
-            type: 'user',
-            content: [{ type: 'text', text: `[Budget Orkyn] Budget de la mission atteint : ${fmt(used)} tokens sur ${fmt(budget)}. Conclus maintenant : termine la modification en cours, lance la vérification ciblée et rends le rapport. Plus aucun nouvel agent (refusé). Mets ce qui reste dans « Actions restantes ».` }],
-          },
-        })
-        .catch(() => undefined)
-    } else if (used >= budget * 0.8 && !now.isWarned80) {
-      await update($, mission, cur => ({ ...cur, isWarned80: true }))
-      $.ui.toast(`Orkyn : 80 % du budget utilisé (${fmt(used)} sur ${fmt(budget)})`)
-      await $.session
-        .append({
-          message: {
-            type: 'user',
-            content: [{ type: 'text', text: `[Budget Orkyn] 80 % du budget de la mission utilisé : ${fmt(used)} tokens sur ${fmt(budget)}. Finis la tâche en cours sans ouvrir de nouveau chantier, et prépare le rapport.` }],
-          },
-        })
+        .append({ message: { type: 'user', content: [{ type: 'text', text: notice.text }] } })
         .catch(() => undefined)
     }
     return r
@@ -244,8 +260,10 @@ export const register: Register = on => {
     }
 
     const used = totalFresh(u)
-    const ratio = ms.budget > 0 ? used / ms.budget : 0
-    const color = ratio >= 1 ? 'red' : ratio >= 0.8 ? 'yellow' : 'green'
+    // Avec une limite : jauge de la limite. Sans limite : jauge du repère du niveau, jamais rouge.
+    const ref = ms.budget ?? (ms.level ? REPERES[ms.level] : null)
+    const ratio = ref && ref > 0 ? used / ref : 0
+    const color = ms.budget === null ? (ratio >= 1 ? 'yellow' : 'green') : ratio >= 1 ? 'red' : ratio >= 0.8 ? 'yellow' : 'green'
     const agents = Object.values(u.agents)
     const cached = u.mainCached + agents.reduce((s, a) => s + a.cached, 0)
 
@@ -256,12 +274,17 @@ export const register: Register = on => {
           {ms.isRunning ? 'en cours' : 'terminée'} · niveau {ms.level ?? 'en attente'}
         </Text>
         <Text> </Text>
-        <Text>Budget</Text>
-        <Text color={color}>
-          {bar(ratio, width)} {Math.round(ratio * 100)} %
-        </Text>
+        <Text>{ms.budget === null ? 'Tokens' : 'Limite'}</Text>
+        {ref !== null && (
+          <Text color={color}>
+            {bar(ratio, width)} {Math.round(ratio * 100)} %
+          </Text>
+        )}
         <Text dimColor>
-          {fmt(used)} sur {fmt(ms.budget)} tokens · cache relu {fmt(cached)}
+          {ms.budget === null
+            ? `${fmt(used)} tokens${ms.level ? ` · repère ${ms.level} ${fmt(REPERES[ms.level])}` : ''} · sans limite`
+            : `${fmt(used)} sur ${fmt(ms.budget)} tokens`}{' '}
+          · cache relu {fmt(cached)}
         </Text>
         <Text> </Text>
         <Text>Coordinateur : {fmt(u.mainFresh)}</Text>

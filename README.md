@@ -7,7 +7,7 @@
 **Une équipe d'assistants pour Claude Code, une seule commande.**<br>
 Vous dites ce que vous voulez avec vos mots. Orkyn choisit les bons assistants, fait le travail, le vérifie et vous explique ce qui a été fait.
 
-[![Version](https://img.shields.io/badge/version-2.0.1-6c47ff)](.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/version-2.1.0-6c47ff)](.claude-plugin/plugin.json)
 [![Licence Apache 2.0](https://img.shields.io/badge/licence-Apache%202.0-blue)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-%E2%89%A5%202.1.323-d97757)](https://code.claude.com)
 
@@ -46,7 +46,7 @@ Une seule commande à retenir : `/orkyn` suivi de ce que vous voulez.
 | `/orkyn aide` | Ce que sait faire Orkyn |
 | `/orkyn:audit` | Audit de sécurité approfondi, chaque faille contre-vérifiée (long et coûteux) |
 | `/orkyn:revue` | Relecture approfondie d'un changement sous trois angles (long et coûteux) |
-| `/orkyn-budget 500k` | Change le budget de tokens, `auto` pour revenir aux valeurs par défaut |
+| `/orkyn-budget 500k` | Fixe une limite stricte de tokens par mission, `off` pour la retirer |
 | `/orkyn-panneau` | Ouvre le tableau de bord si la fenêtre est étroite |
 
 ### Comment il travaille
@@ -59,17 +59,13 @@ Une seule commande à retenir : `/orkyn` suivi de ce que vous voulez.
 
 Pour décider quoi automatiser, il passe chaque tâche à trois filtres : revient-elle chaque semaine, s'explique-t-elle en trois phrases, est-ce une corvée que personne ne veut faire. Il vous demande seulement avant d'installer quelque chose en dehors de votre projet.
 
-## Tableau de bord et budget
+## Tableau de bord et tokens
 
-Dès que vous tapez `/orkyn`, un panneau s'ouvre à côté de la conversation. Il affiche la mission en cours, le niveau choisi, les tokens consommés par Orkyn et par chacun de ses assistants, et une barre de budget. Quand Orkyn attend votre accord, des boutons « ok 1 », « ok tout » et « non » y apparaissent.
+Dès que vous tapez `/orkyn`, un panneau s'ouvre à côté de la conversation. Il affiche la mission en cours, le niveau choisi et les tokens consommés par Orkyn et par chacun de ses assistants. Quand Orkyn attend votre accord, des boutons « ok 1 », « ok tout » et « non » y apparaissent, avec l'action complète à côté.
 
-| Taille de la demande | Budget de tokens |
-| --- | --- |
-| Petite | 60 000 |
-| Moyenne | 300 000 |
-| Grosse | 1 million |
+Il n'y a **aucune limite par défaut** : une mission n'est jamais coupée en plein travail. Vos vraies limites sont celles de votre abonnement Claude, visibles avec `/usage`. Le panneau compare simplement la mission à une taille habituelle (60 000 tokens pour une petite demande, 300 000 pour une moyenne, 1 million pour une grosse) et Orkyn reçoit un seul rappel, sans blocage, s'il dépasse le double.
 
-À 80 %, Orkyn termine sans ouvrir de nouveau chantier. À 100 %, il conclut et ne peut plus lancer d'assistant.
+Pour une limite stricte, tapez `/orkyn-budget 500k` : à 80 %, Orkyn termine sans ouvrir de nouveau chantier, à 100 % il conclut et ne lance plus d'assistant. `/orkyn-budget off` retire la limite.
 
 ## Ce qu'Orkyn fait seul
 
@@ -105,6 +101,18 @@ Il utilise les outils de détection présents sur votre ordinateur s'il y en a, 
 
 Ces protections réduisent fortement les risques, mais aucun outil n'est parfait : gardez un œil sur ce qui se passe. Elles ne changent rien aux confirmations habituelles de Claude Code.
 
+### Aller plus loin avec le sandbox de Claude Code
+
+Claude Code sait isoler les commandes dans un bac à sable, mais un plugin ne peut pas l'activer à votre place. Pour l'activer sur tous vos projets, ajoutez ceci à `~/.claude/settings.json` :
+
+```json
+{
+  "sandbox": { "enabled": true }
+}
+```
+
+Le sandbox isole les commandes du terminal. Les garde-fous d'Orkyn continuent de protéger la lecture et l'écriture de fichiers, que le sandbox ne couvre pas. Orkyn vous signale dans ses audits si le sandbox n'est pas activé. Réglages détaillés : [documentation du sandbox](https://code.claude.com/docs/en/sandbox).
+
 ## Ce qu'Orkyn lance, envoie et contacte
 
 Par transparence, voici tout ce que le plugin exécute sur votre machine.
@@ -114,6 +122,7 @@ Par transparence, voici tout ce que le plugin exécute sur votre machine.
 | `scripts/guard.sh` | Avant chaque lecture, écriture ou commande | Applique les garde-fous ci-dessus, peut refuser l'action |
 | `scripts/mission.sh` | À chaque message, après une modification ou une commande, à la fin d'une réponse | Suit la mission en cours et le verrou de vérification |
 | `scripts/ci-watch.sh` | Après un `/orkyn` | Interroge l'intégration continue GitHub via l'outil `gh`, s'il est installé et connecté |
+| `scripts/context.sh` | Au lancement de `/orkyn` | Décrit le projet au coordinateur (dossiers, outils présents, état git) et regarde dans les réglages de Claude Code si le sandbox est activé, sans rien modifier |
 | `hooks/orkyn-mod.tsx` | Dans l'interface de Claude Code | Affiche le tableau de bord |
 
 - **Réseau.** Le plugin lui-même ne contacte que `api.github.com`, et seulement par l'outil `gh` déjà connecté sur votre machine. Les recherches web des assistants passent par les outils de Claude Code.

@@ -20,7 +20,7 @@ Pour chaque couche : l'outil s'il est présent (commandes dans [references/tools
 2. **Dépendances et chaîne d'approvisionnement** : audit natif du gestionnaire, osv-scanner pour le reste, puis [references/supply-chain.md](references/supply-chain.md) (scripts d'installation, quarantaine, paquets récents, code obscurci, `MAL-`).
 3. **Code** : Semgrep ou Opengrep (`--metrics=off`), Bandit, gosec. Puis **toujours** une revue manuelle des zones sensibles avec [references/standards.md](references/standards.md) : un scanner ne voit pas un contrôle d'accès manquant.
 4. **IA et MCP** (si le projet appelle un modèle, expose des outils ou un serveur MCP) : checklist LLM et agents de standards.md.
-5. **Persistance et CI** : section « Points de persistance » et « Publication et CI » de supply-chain.md, zizmor et actionlint sur `.github/workflows`.
+5. **Persistance et CI** : sections « Points de persistance », « Fichiers d'instructions hors du dépôt » et « Publication et CI » de supply-chain.md, zizmor et actionlint sur `.github/workflows`.
 6. **Configuration** : Trivy config ou Checkov (IaC), hadolint (Dockerfile), en-têtes HTTP, cookies, CORS, Tauri ou Electron selon standards.md.
 
 ## 3. Valider chaque constat
