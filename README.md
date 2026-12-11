@@ -7,7 +7,7 @@
 **Une équipe d'assistants pour Claude Code, une seule commande.**<br>
 Vous dites ce que vous voulez avec vos mots. Orkyn choisit les bons assistants, fait le travail, le vérifie et vous explique ce qui a été fait.
 
-[![Version](https://img.shields.io/badge/version-2.1.0-6c47ff)](.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/version-2.1.1-6c47ff)](.claude-plugin/plugin.json)
 [![Licence Apache 2.0](https://img.shields.io/badge/licence-Apache%202.0-blue)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-%E2%89%A5%202.1.323-d97757)](https://code.claude.com)
 
@@ -153,7 +153,7 @@ claude plugin validate .    # manifeste, hooks et mod
 claude plugin test .        # tableau de bord (tests/orkyn-mod.test.tsx)
 ```
 
-Le test du tableau de bord se lance avec `claude plugin test` et non `bun test`, car il dépend du module `claude-code/testing` fourni par Claude Code. Les détails techniques sont dans [docs/TECHNIQUE.md](docs/TECHNIQUE.md).
+Le test du tableau de bord se lance avec `claude plugin test` et non `bun test`, car il dépend du module `claude-code/testing` fourni par Claude Code.
 
 ## Licence
 

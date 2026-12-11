@@ -1,6 +1,6 @@
 {
   "name": "orkyn",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "types": "./types/index.d.ts",
   "description": "Équipe d’agents autonome pour Claude Code, une seule commande : code, débogage, audit de sécurité et veille, sobre en tokens, avec garde-fous.",
   "author": {
@@ -10,7 +10,7 @@
   "license": "Apache-2.0",
   "homepage": "https://github.com/jeremyzn/orkyn#readme",
   "repository": "https://github.com/jeremyzn/orkyn",
-  "documentationUrl": "https://github.com/jeremyzn/orkyn/blob/main/docs/TECHNIQUE.md",
+  "documentationUrl": "https://github.com/jeremyzn/orkyn#readme",
   "supportUrl": "https://github.com/jeremyzn/orkyn/issues",
   "privacyPolicyUrl": "https://github.com/jeremyzn/orkyn#ce-quorkyn-lance-envoie-et-contacte",
   "keywords": [
